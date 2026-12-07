@@ -1,0 +1,257 @@
+// Package schema describes every tela flag once; the UI renders forms from it
+// and the backend builds argv from it.
+package schema
+
+import (
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+//go:embed schema.json
+var Raw []byte
+
+type Field struct {
+	K       string   `json:"k"`
+	T       string   `json:"t"`
+	O       []string `json:"o"`
+	Min     *float64 `json:"min"`
+	Max     *float64 `json:"max"`
+	Repeat  bool     `json:"repeat"`
+	Virtual bool     `json:"virtual"`
+	Dir     string   `json:"dir"`
+}
+
+type Schema struct {
+	Render   []Field `json:"render"`
+	Refmod   []Field `json:"refmod"`
+	Quantize []Field `json:"quantize"`
+	Env      []struct {
+		K string `json:"k"`
+	} `json:"env"`
+}
+
+var S = func() Schema {
+	var s Schema
+	if err := json.Unmarshal(Raw, &s); err != nil {
+		panic(err)
+	}
+	return s
+}()
+
+func Fields(cmd string) []Field {
+	switch cmd {
+	case "render":
+		return S.Render
+	case "refmod":
+		return S.Refmod
+	case "quantize":
+		return S.Quantize
+	}
+	return nil
+}
+
+// Params maps a flag name to its values; scalar flags carry one value.
+type Params map[string][]string
+
+func (p Params) Get(k string) string {
+	if v := p[k]; len(v) > 0 {
+		return v[0]
+	}
+	return ""
+}
+
+func (p Params) Set(k string, v ...string) { p[k] = v }
+
+// UnmarshalJSON accepts strings, numbers, booleans and arrays of them.
+func (p *Params) UnmarshalJSON(b []byte) error {
+	var raw map[string]any
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	out := Params{}
+	for k, v := range raw {
+		list, ok := v.([]any)
+		if !ok {
+			list = []any{v}
+		}
+		for _, item := range list {
+			var s string
+			switch t := item.(type) {
+			case nil:
+				continue
+			case string:
+				s = t
+			case bool:
+				s = map[bool]string{true: "on", false: "off"}[t]
+			case float64:
+				s = strconv.FormatFloat(t, 'f', -1, 64)
+			default:
+				return fmt.Errorf("parameter %q has an unsupported value", k)
+			}
+			if s != "" {
+				out[k] = append(out[k], s)
+			}
+		}
+	}
+	*p = out
+	return nil
+}
+
+// Error carries both UI languages.
+type Error struct {
+	En string `json:"message"`
+	Zh string `json:"message_zh"`
+}
+
+func (e *Error) Error() string { return e.En }
+
+func Errf(en, zh string, args ...any) *Error {
+	return &Error{En: fmt.Sprintf(en, args...), Zh: fmt.Sprintf(zh, args...)}
+}
+
+// Validate checks types, ranges and the combinations tela rejects up front.
+func Validate(cmd string, p Params) error {
+	fields := Fields(cmd)
+	if fields == nil {
+		return Errf("unknown job type %q", "未知任务类型 %q", cmd)
+	}
+	known := map[string]Field{}
+	for _, f := range fields {
+		known[f.K] = f
+	}
+	for k, vals := range p {
+		f, ok := known[k]
+		if !ok {
+			return Errf("unknown parameter %q", "未知参数 %q", k)
+		}
+		if !f.Repeat && len(vals) > 1 {
+			return Errf("%s takes a single value", "%s 只能填一个值", k)
+		}
+		for _, v := range vals {
+			if strings.ContainsRune(v, 0) {
+				return Errf("%s contains a NUL byte", "%s 含有非法字符", k)
+			}
+			switch f.T {
+			case "int", "float":
+				n, err := strconv.ParseFloat(v, 64)
+				if err == nil && f.T == "int" {
+					_, err = strconv.ParseInt(v, 10, 64)
+				}
+				if err != nil {
+					return Errf("%s must be a number", "%s 必须是数字", k)
+				}
+				if (f.Min != nil && n < *f.Min) || (f.Max != nil && n > *f.Max) {
+					return Errf("%s is out of range", "%s 超出范围", k)
+				}
+			case "enum", "onoff":
+				opts := f.O
+				if f.T == "onoff" {
+					opts = []string{"on", "off"}
+				}
+				found := false
+				for _, o := range opts {
+					found = found || o == v
+				}
+				if !found {
+					return Errf("%s: unsupported value %q", "%s：不支持的取值 %q", k, v)
+				}
+			}
+		}
+	}
+	switch cmd {
+	case "refmod":
+		if len(p["ref"]) == 0 || p.Get("output") == "" {
+			return Errf("a source file and a module name are required", "需要至少一个来源素材和模块名称")
+		}
+	case "quantize":
+		if p.Get("in") == "" || p.Get("output") == "" {
+			return Errf("source checkpoint and output name are required", "需要源模型和输出文件名")
+		}
+	case "render":
+		return validateRender(p)
+	}
+	return nil
+}
+
+func validateRender(p Params) error {
+	has := func(k string) bool { v := p.Get(k); return v != "" && v != "off" && v != "none" }
+	num := func(k string) float64 { n, _ := strconv.ParseFloat(p.Get(k), 64); return n }
+	if p.Get("prompt") == "" && !has("shots") && !has("request") {
+		return Errf("prompt is required", "请填写提示词")
+	}
+	if (p.Get("width") == "") != (p.Get("height") == "") {
+		return Errf("set both width and height", "宽和高需要同时设置")
+	}
+	if !has("canvas") && (has("mask") || has("facefix") || (p.Get("denoise") != "" && num("denoise") < 1)) {
+		return Errf("mask, FaceFix and denoise < 1 need a canvas", "遮罩、修脸和重绘强度 < 1 需要指定底图")
+	}
+	if has("facefix") && !has("mask") {
+		return Errf("FaceFix needs a mask", "修脸需要指定遮罩")
+	}
+	videoRef, visualRef := false, false
+	for _, r := range p["ref"] {
+		path, _, _ := strings.Cut(r, ":")
+		switch MediaKind(path) {
+		case "video":
+			videoRef, visualRef = true, true
+		case "image":
+			visualRef = true
+		}
+	}
+	if (has("first-frame") || has("last-frame")) && (visualRef || len(p["guides"]) > 0 || has("pins")) {
+		return Errf("first/last frame cannot be combined with image or video references or pins",
+			"首尾帧不能与图片/视频参考或固定关键帧同时使用")
+	}
+	if len(p["guides"]) > 0 && videoRef {
+		return Errf("batch mode cannot be combined with a video reference", "批量模式不能同时添加视频参考")
+	}
+	if num("window-frames") > 0 {
+		if num("cfg") > 1 {
+			return Errf("windowed renders need CFG <= 1", "分窗生成要求 CFG <= 1")
+		}
+		blend := p.Get("window-blend")
+		multistep := map[string]bool{"res_multistep": true, "dpmpp_2m": true, "dpmpp_2m_sde": true, "er_sde": true, "dpmpp_3m_sde": true}
+		if multistep[p.Get("sampler")] && (blend == "average" || strings.HasPrefix(blend, "warmup")) {
+			return Errf("multistep samplers need window blend \"pin\"", "多步采样器分窗时需使用 pin 融合")
+		}
+		if has("dwd-adapter") {
+			return Errf("DWD adapter cannot be windowed", "DWD 适配器不支持分窗")
+		}
+	}
+	return nil
+}
+
+// MediaKind classifies a path the way tela's --ref does.
+func MediaKind(path string) string {
+	i := strings.LastIndexByte(path, '.')
+	if i < 0 {
+		return ""
+	}
+	switch strings.ToLower(path[i+1:]) {
+	case "png", "jpg", "jpeg", "webp", "bmp":
+		return "image"
+	case "mp4", "mov", "mkv", "webm", "avi":
+		return "video"
+	case "wav", "mp3", "flac", "ogg", "m4a":
+		return "audio"
+	}
+	return ""
+}
+
+// Args turns validated parameters into argv in schema order, which keeps
+// "preset first, then overrides". Virtual and output fields are left to the caller.
+func Args(cmd string, p Params) []string {
+	var out []string
+	for _, f := range Fields(cmd) {
+		if f.Virtual || f.T == "outname" || f.T == "shots" || f.T == "guides" {
+			continue
+		}
+		for _, v := range p[f.K] {
+			out = append(out, "--"+f.K+"="+v)
+		}
+	}
+	return out
+}

@@ -1,0 +1,79 @@
+# TelaDeck
+
+[English](README.md) | 简体中文
+
+[sfumato-ai/tela](https://github.com/sfumato-ai/tela) 的中英双语 WebUI 和 API 服务。单个静态二进制，部署在 GPU 机器上，不需要 Node 或 Python。
+
+## 功能
+
+- **生成**：文生图/视频、参考生视频、首尾帧、角色替换，tela 的参数按分组开放，另有"额外参数"透传
+- **局部重绘**：浏览器里涂遮罩，支持 FaceFix
+- **分镜**与**批量**：`--shots`、`--guides`
+- **RefMod** 制作与管理、**模型量化**
+- **任务**：单 GPU 队列、实时终端预览、取消、作品库、参数复用
+- **模型**：查看已安装模型，从 Hugging Face 断点续传下载
+- **系统**：`tela doctor`、tela 环境变量
+- **API**：兼容 `tela serve` 的接口，另有 `/api/*`；可选常驻模式让模型保持加载
+
+## 部署
+
+前提：GPU 机器上已安装 [tela](https://github.com/sfumato-ai/tela)（及其要求的 NVIDIA 驱动、ffmpeg、ffprobe）。
+
+在开发机构建（需要 Go 1.25+ 和 Node 20+）：
+
+```bash
+make linux        # 生成 dist/teladeck-linux-amd64
+```
+
+复制到 GPU 机器后运行：
+
+```bash
+./teladeck-linux-amd64
+```
+
+默认监听 `0.0.0.0:8080`。首次启动会生成访问令牌并打印在日志里（保存于 `~/.teladeck/token`）。
+
+| 启动参数 | 说明 |
+|---|---|
+| `--listen host:port` | 监听地址，默认 `0.0.0.0:8080` |
+| `--tela <路径>` | tela 位置，默认查 PATH 和 `~/.local/bin/tela` |
+| `--data <目录>` | 上传、任务和设置，默认 `~/.teladeck` |
+| `--root <目录>` | 允许界面访问的额外目录，可重复 |
+| `--no-auth` | 关闭令牌。能访问端口的人即可完全控制服务 |
+| `--open-v1` | `/v1`、`/health`、`/free`、`/render` 免令牌（ComfyUI 节点需要） |
+| `--tls-cert` / `--tls-key` | 启用 HTTPS。不启用时令牌以明文传输，只应在可信内网使用 |
+
+systemd 用户服务示例（`~/.config/systemd/user/teladeck.service`）：
+
+```ini
+[Unit]
+Description=TelaDeck
+
+[Service]
+ExecStart=%h/.local/bin/teladeck
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+```
+
+## 说明
+
+- 不指定模型和预设时，tela 使用它的默认预设，其中的 Singularity 模型不在官方下载清单里。没有该文件时请用"快速配方"或自行选择模型。
+- 默认每个任务单独启动一次 tela（重新加载模型）。常驻模式下普通生成复用已加载的模型，但没有逐步预览，取消需要重启常驻服务。
+- 参数依据 tela 0.5.6。tela 新增的参数可先用"额外参数"传入。
+- 不包含：ComfyUI 节点、tela 仓库里的开发脚本、Windows 版。
+- tela 使用 BSL 1.1 许可，模型权重另有各自的许可。
+
+## 开发
+
+没有 GPU 时可用模拟版 tela：
+
+```bash
+go build -o /tmp/faketela ./test/faketela
+go run ./cmd/teladeck --listen 127.0.0.1:8080 --tela /tmp/faketela
+cd web && npm run dev     # 前端热更新，API 代理到 8080
+make test
+```
+
+参数定义集中在 `internal/schema/schema.json`，前端表单和后端命令行拼装都以它为准。
