@@ -251,7 +251,7 @@ export function Create() {
         </label>
         {!still && !avatar && (
           <PromptAssistant key={f} simple={{ mode: promptModes[f], idea: s.prompt }} blocked={needAssets}
-            inputs={{ refs, firstFrame: first, lastFrame: last, seconds: f === 'remake' ? videoSeconds || undefined : frames / 24 }} onUse={(prompt) => set({ prompt })} />
+            inputs={{ refs, firstFrame: first, lastFrame: last, seconds: f === 'remake' ? videoSeconds || undefined : frames / 24 }} onUse={(prompt, seconds) => set(f === 'remake' || !(seconds > 0) ? { prompt } : { prompt, seconds: String(seconds) })} />
         )}
         {f !== 'remake' && !custom && <Choices label={t('ratio')} options={ratios} value={s.ratio} onChange={(ratio) => set({ ratio })} />}
         {still ? (

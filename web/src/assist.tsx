@@ -13,8 +13,9 @@ const modes = ['t2va', 'i2va', 'l2va', 'fl2va', 'ref2va']
 
 type Props = {
   inputs: AssistInputs
-  onUse: (text: string) => void
-  /** Set by the basic level, whose feature already decides the mode: the dialog then asks for the idea only. */
+  /** seconds is the length the prompt was written for, which the caller may adopt. */
+  onUse: (text: string, seconds: number) => void
+  /** Set by the basic level: its feature suggests the mode and its text is the starting idea. */
   simple?: { mode: string; idea: string }
   blocked?: string // why the assistant cannot be opened yet
 }
@@ -27,7 +28,7 @@ export function PromptAssistant({ inputs, onUse, simple, blocked }: Props) {
       <button type="button" disabled={!!blocked} onClick={() => setOpen(true)}>✨ {t('assist')}</button>
       {blocked && <small> {blocked}</small>}
       {/* Outside the job form, so that Enter in the dialog cannot queue a render. */}
-      {open && createPortal(<Dialog inputs={inputs} simple={simple} onUse={(text) => { onUse(text); setOpen(false) }} onClose={() => setOpen(false)} />, document.body)}
+      {open && createPortal(<Dialog inputs={inputs} simple={simple} onUse={(text, seconds) => { onUse(text, seconds); setOpen(false) }} onClose={() => setOpen(false)} />, document.body)}
     </>
   )
 }
@@ -95,23 +96,21 @@ function Dialog({ inputs, simple, onUse, onClose }: Omit<Props, 'blocked'> & { o
         {skill.status && !skill.status.installed && <SkillInstall skill={skill} />}
         {llm && !llm.profiles.length && <p className="error">{t('noLLM')}</p>}
         <label className="field">{t('idea')}<textarea rows={4} autoFocus placeholder={t('ideaHint')} value={idea} onChange={(e) => setIdea(e.target.value)} /></label>
-        {!simple && (
-          <div className="grid">
-            <label className="field">{t('llm')}
-              <select value={profile} onChange={(e) => setProfile(e.target.value)}>
-                <option value="">{t('default')}{llm?.default ? ` (${llm.default})` : ''}</option>
-                {llm?.profiles.map((p) => <option key={p.name}>{p.name}</option>)}
-              </select>
-            </label>
-            <label className="field">{t('promptMode')}
-              <select value={mode} onChange={(e) => setMode(e.target.value)}>
-                <option value="">{t('auto')}</option>
-                {modes.map((m) => <option key={m} value={m}>{m.toUpperCase()}</option>)}
-              </select>
-            </label>
-            <label className="field">{t('seconds')}<input type="number" min="1" max="600" step="0.01" value={seconds} onChange={(e) => setSeconds(e.target.value)} /></label>
-          </div>
-        )}
+        <div className="grid">
+          <label className="field">{t('llm')}
+            <select value={profile} onChange={(e) => setProfile(e.target.value)}>
+              <option value="">{t('default')}{llm?.default ? ` (${llm.default})` : ''}</option>
+              {llm?.profiles.map((p) => <option key={p.name}>{p.name}</option>)}
+            </select>
+          </label>
+          <label className="field">{t('promptMode')}
+            <select value={mode} onChange={(e) => setMode(e.target.value)}>
+              <option value="">{t('auto')}</option>
+              {modes.map((m) => <option key={m} value={m}>{m.toUpperCase()}</option>)}
+            </select>
+          </label>
+          <label className="field">{t('seconds')}<input type="number" min="1" max="600" step="0.01" value={seconds} onChange={(e) => setSeconds(e.target.value)} /></label>
+        </div>
         <div className="row">
           {busy ? <button type="button" onClick={() => abort.current?.abort()}>{t('cancel')}</button>
             : <button type="button" className="primary" disabled={!ready || !idea.trim()} onClick={() => write(false)}>{t('writePrompt')}</button>}
@@ -123,7 +122,7 @@ function Dialog({ inputs, simple, onUse, onClose }: Omit<Props, 'blocked'> & { o
             <textarea rows={14} value={text} readOnly={busy} onChange={(e) => setText(e.target.value)} />
             {result && !busy && (
               <>
-                <p className="muted">{!simple && `${result.mode.toUpperCase()} · `}{result.issues.length ? t('formatIssues') : t('formatOK')}</p>
+                <p className="muted">{result.mode.toUpperCase()} · {result.issues.length ? t('formatIssues') : t('formatOK')}</p>
                 {result.issues.map((i) => <div className="error" key={i.en}>{lang === 'zh' ? i.zh : i.en}</div>)}
                 {result.warnings.map((w) => <div className="muted" key={w}>{w}</div>)}
               </>
@@ -132,7 +131,7 @@ function Dialog({ inputs, simple, onUse, onClose }: Omit<Props, 'blocked'> & { o
               <div className="row">
                 <input className="grow" placeholder={t('feedback')} value={feedback} onChange={(e) => setFeedback(e.target.value)} />
                 <button type="button" disabled={!feedback.trim()} onClick={() => write(true)}>{t('revise')}</button>
-                <button type="button" className="primary" onClick={() => onUse(text)}>{t('usePrompt')}</button>
+                <button type="button" className="primary" onClick={() => onUse(text, Number(seconds))}>{t('usePrompt')}</button>
               </div>
             )}
           </>
