@@ -15,7 +15,7 @@ type Props = {
   inputs: AssistInputs
   /** seconds is the length the prompt was written for, which the caller may adopt. */
   onUse: (text: string, seconds: number) => void
-  /** Set by the basic level: its feature suggests the mode and its text is the starting idea. */
+  /** Set by the basic level: its feature decides the mode, so the mode field is hidden, and its text is the starting idea. */
   simple?: { mode: string; idea: string }
   blocked?: string // why the assistant cannot be opened yet
 }
@@ -103,12 +103,14 @@ function Dialog({ inputs, simple, onUse, onClose }: Omit<Props, 'blocked'> & { o
               {llm?.profiles.map((p) => <option key={p.name}>{p.name}</option>)}
             </select>
           </label>
-          <label className="field">{t('promptMode')}
-            <select value={mode} onChange={(e) => setMode(e.target.value)}>
-              <option value="">{t('auto')}</option>
-              {modes.map((m) => <option key={m} value={m}>{m.toUpperCase()}</option>)}
-            </select>
-          </label>
+          {!simple && (
+            <label className="field">{t('promptMode')}
+              <select value={mode} onChange={(e) => setMode(e.target.value)}>
+                <option value="">{t('auto')}</option>
+                {modes.map((m) => <option key={m} value={m}>{m.toUpperCase()}</option>)}
+              </select>
+            </label>
+          )}
           <label className="field">{t('seconds')}<input type="number" min="1" max="600" step="0.01" value={seconds} onChange={(e) => setSeconds(e.target.value)} /></label>
         </div>
         <div className="row">
@@ -122,7 +124,7 @@ function Dialog({ inputs, simple, onUse, onClose }: Omit<Props, 'blocked'> & { o
             <textarea rows={14} value={text} readOnly={busy} onChange={(e) => setText(e.target.value)} />
             {result && !busy && (
               <>
-                <p className="muted">{result.mode.toUpperCase()} · {result.issues.length ? t('formatIssues') : t('formatOK')}</p>
+                <p className="muted">{!simple && `${result.mode.toUpperCase()} · `}{result.issues.length ? t('formatIssues') : t('formatOK')}</p>
                 {result.issues.map((i) => <div className="error" key={i.en}>{lang === 'zh' ? i.zh : i.en}</div>)}
                 {result.warnings.map((w) => <div className="muted" key={w}>{w}</div>)}
               </>
