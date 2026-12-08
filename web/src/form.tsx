@@ -3,13 +3,14 @@ import { useNavigate } from 'react-router-dom'
 import { PromptAssistant } from './assist'
 import { FieldInput } from './fields'
 import { api, errorText, useApp, useDraft, type Job, type Values } from './lib'
+import { applySchedule } from './schedule'
 
 export type FormState = { values: Values; extra: string }
 export const emptyForm: FormState = { values: {}, extra: '' }
 
 export function toRequest(type: string, { values, extra }: FormState) {
   const params: Values = {}
-  for (const [k, v] of Object.entries(values)) {
+  for (const [k, v] of Object.entries(type === 'render' ? applySchedule(values) : values)) {
     const clean = Array.isArray(v) ? v.filter((x) => x.trim()) : v
     if (clean.length) params[k] = clean
   }
@@ -89,6 +90,18 @@ export function JobForm({ type, state, setState, hide = [], open = ['basic'], be
               ))}
             </div>
             {g === 'basic' && inGroup.some((f) => f.k === 'prompt') && assist}
+            {g === 'sampling' && type === 'render' && (
+              <div className="field">
+                <span>{t('schedule')}</span>
+                <div className="segmented">
+                  {(['', 'beta'] as const).map((v) => (
+                    <button type="button" key={v} className={one('schedule') === v ? 'primary' : ''} aria-pressed={one('schedule') === v}
+                      onClick={() => setState({ ...state, values: { ...state.values, schedule: v } })}>{t(v ? 'scheduleBeta' : 'scheduleDefault')}</button>
+                  ))}
+                </div>
+                {one('schedule') === 'beta' && <small>{t('scheduleBetaNote')}</small>}
+              </div>
+            )}
           </details>
         )
       })}
