@@ -127,13 +127,16 @@ export function JobDetail() {
   )
 }
 
-type CatalogItem = { id: string; repo: string; file: string; set: string; gb?: number; state: string; done: number; total: number; error?: string }
+type CatalogItem = { id: string; repo: string; file: string; set: string; ms?: string; size: number; state: string; done: number; total: number; error?: string }
 
 export function Models() {
   const { t, refreshModels } = useApp()
   const { data, reload } = useApi<{ installed: ModelFile[]; catalog: CatalogItem[]; dir: string }>('/api/models', 2000)
+  const [source, setSource] = useState(() => localStorage.getItem('source') ?? 'huggingface')
+  useEffect(() => { localStorage.setItem('source', source) }, [source])
+  const onMS = source === 'modelscope'
   const act = async (id: string, cancel: boolean) => {
-    await api('/api/models/download', 'POST', { id, cancel }).catch((e) => alert(e.message))
+    await api('/api/models/download', 'POST', { id, source, cancel }).catch((e) => alert(e.message))
     reload()
   }
   const installed = data?.installed.length ?? 0
@@ -150,19 +153,31 @@ export function Models() {
       </div>
       <div className="card">
         <strong>{t('catalog')}</strong>
-        <p className="muted">{t('licenseNote')}</p>
+        <div className="row wrap">
+          <span>{t('source')}</span>
+          {[['huggingface', 'Hugging Face'], ['modelscope', 'ModelScope (modelscope.cn)']].map(([value, label]) => (
+            <label className="check" key={value}><input type="radio" checked={source === value} onChange={() => setSource(value)} />{label}</label>
+          ))}
+        </div>
+        <p className="muted">{onMS ? t('msNote') : ''} {t('licenseNote')}</p>
         <table><tbody>{data?.catalog.map((c) => (
           <tr key={c.id}>
             <td className="muted">{c.set}</td>
-            <td>{baseName(c.file)}<br /><a href={`https://huggingface.co/${c.repo}`} target="_blank" rel="noreferrer">{c.repo}</a>{c.error && <div className="error">{c.error}</div>}</td>
-            <td>{c.gb ? `${c.gb} GB` : ''}</td>
+            <td>{baseName(c.file)}<br />
+              {onMS && !c.ms ? <span className="muted">{t('notOnMS')}</span> : (
+                <a href={onMS ? `https://modelscope.cn/models/${c.ms}` : `https://huggingface.co/${c.repo}`} target="_blank" rel="noreferrer">{onMS ? c.ms : c.repo}</a>
+              )}
+              {onMS && c.ms && c.ms !== c.repo && <span className="status"> {t('thirdParty')}</span>}
+              {c.error && <div className="error">{c.error}</div>}
+            </td>
+            <td>{bytes(c.size)}</td>
             <td>
               <Status status={c.state} />
-              {c.state === 'downloading' && <><progress max={c.total || 1} value={c.done} /><small>{bytes(c.done)}{c.total ? ` / ${bytes(c.total)}` : ''}</small></>}
+              {(c.state === 'downloading' || c.state === 'verifying') && <><progress max={c.total || 1} value={c.done} /><small>{bytes(c.done)}{c.total ? ` / ${bytes(c.total)}` : ''}</small></>}
             </td>
             <td>
-              {['downloading', 'queued'].includes(c.state) ? <button onClick={() => act(c.id, true)}>{t('cancel')}</button>
-                : c.state !== 'installed' && <button onClick={() => act(c.id, false)}>{t('download')}</button>}
+              {['downloading', 'queued', 'verifying'].includes(c.state) ? <button onClick={() => act(c.id, true)}>{t('cancel')}</button>
+                : c.state !== 'installed' && <button disabled={onMS && !c.ms} onClick={() => act(c.id, false)}>{t('download')}</button>}
             </td>
           </tr>
         ))}</tbody></table>

@@ -11,7 +11,7 @@
 - **分镜**与**批量**：`--shots`、`--guides`
 - **RefMod** 制作与管理、**模型量化**
 - **任务**：单 GPU 队列、实时终端预览、取消、作品库、参数复用
-- **模型**：查看已安装模型，从 Hugging Face 断点续传下载
+- **模型**：查看已安装模型，从 Hugging Face 或 ModelScope 断点续传下载，按 SHA-256 校验
 - **系统**：`tela doctor`、tela 环境变量
 - **API**：兼容 `tela serve` 的接口，另有 `/api/*`；可选常驻模式让模型保持加载
 
@@ -31,7 +31,7 @@ make linux        # 生成 dist/teladeck-linux-amd64
 ./teladeck-linux-amd64
 ```
 
-默认监听 `0.0.0.0:8080`。首次启动会生成访问令牌并打印在日志里（保存于 `~/.teladeck/token`）。
+默认监听 `0.0.0.0:8080`。默认不需要登录，能访问端口的人即可完全控制服务。在多人共用的网络里请加 `--auth`：会生成访问令牌并打印在日志里（保存于 `~/.teladeck/token`）。
 
 | 启动参数 | 说明 |
 |---|---|
@@ -39,9 +39,9 @@ make linux        # 生成 dist/teladeck-linux-amd64
 | `--tela <路径>` | tela 位置，默认查 PATH 和 `~/.local/bin/tela` |
 | `--data <目录>` | 上传、任务和设置，默认 `~/.teladeck` |
 | `--root <目录>` | 允许界面访问的额外目录，可重复 |
-| `--no-auth` | 关闭令牌。能访问端口的人即可完全控制服务 |
-| `--open-v1` | `/v1`、`/health`、`/free`、`/render` 免令牌（ComfyUI 节点需要） |
-| `--tls-cert` / `--tls-key` | 启用 HTTPS。不启用时令牌以明文传输，只应在可信内网使用 |
+| `--auth` | 要求访问令牌（默认关闭） |
+| `--open-v1` | `/v1`、`/health`、`/free`、`/render` 在开启 `--auth` 时仍免令牌（ComfyUI 节点需要） |
+| `--tls-cert` / `--tls-key` | 启用 HTTPS。不启用时数据（包括令牌）以明文传输，只应在可信内网使用 |
 
 systemd 用户服务示例（`~/.config/systemd/user/teladeck.service`）：
 
@@ -64,6 +64,10 @@ WantedBy=default.target
 - 参数依据 tela 0.5.6。tela 新增的参数可先用"额外参数"传入。
 - 不包含：ComfyUI 节点、tela 仓库里的开发脚本、Windows 版。
 - tela 使用 BSL 1.1 许可，模型权重另有各自的许可。
+
+## 下载渠道
+
+ModelScope 上缺少部分文件：INT4 文本编码器、INT4/NVFP4 图像模型、AnyFlow2、Viggle 的 INT4/NVFP4 模型只能从 Hugging Face 下载。INT4/NVFP4 的 ref2va 和 fl2va 模型来自第三方转存（`AntaresX/minimax-h3-tela-dit`）。INT8 组合在 ModelScope 上是齐全的。
 
 ## 开发
 

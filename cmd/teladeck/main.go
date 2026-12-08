@@ -37,8 +37,8 @@ func main() {
 	listen := flag.String("listen", "0.0.0.0:8080", "address to listen on")
 	data := flag.String("data", filepath.Join(home, ".teladeck"), "data directory")
 	tela := flag.String("tela", "", "path to the tela binary (default: PATH, then ~/.local/bin/tela)")
-	noAuth := flag.Bool("no-auth", false, "disable the access token")
-	openV1 := flag.Bool("open-v1", false, "serve the tela-compatible routes (/v1, /health, /free, /render) without a token")
+	auth := flag.Bool("auth", false, "require an access token (off by default)")
+	openV1 := flag.Bool("open-v1", false, "serve the tela-compatible routes (/v1, /health, /free, /render) without a token when --auth is on")
 	cert := flag.String("tls-cert", "", "TLS certificate file")
 	key := flag.String("tls-key", "", "TLS key file")
 	showVersion := flag.Bool("version", false, "print the version and exit")
@@ -60,7 +60,7 @@ func main() {
 	}
 	srv := &api.Server{Cfg: cfg, Jobs: manager, Resident: res, Models: models.New(cfg), Web: web.FS(),
 		OpenV1: *openV1, Version: version}
-	if !*noAuth {
+	if *auth {
 		if srv.Token, err = cfg.Token(); err != nil {
 			log.Fatal(err)
 		}
@@ -84,7 +84,7 @@ func main() {
 	if srv.Token != "" {
 		log.Printf("access token: %s", srv.Token)
 	} else {
-		log.Print("WARNING: authentication is disabled; anyone who can reach this port controls the server")
+		log.Print("no access token: anyone who can reach this port controls the server (use --auth to require one)")
 	}
 	go func() {
 		var err error

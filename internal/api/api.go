@@ -429,6 +429,7 @@ func (s *Server) serveFile(w http.ResponseWriter, r *http.Request) {
 func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		ID     string
+		Source string // huggingface (default) | modelscope
 		Cancel bool
 	}
 	if err := decode(r, &body); err != nil {
@@ -437,7 +438,7 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.Cancel {
 		s.Models.Cancel(body.ID)
-	} else if err := s.Models.Download(body.ID); err != nil {
+	} else if err := s.Models.Download(body.ID, body.Source); err != nil {
 		fail(w, 400, err)
 		return
 	}

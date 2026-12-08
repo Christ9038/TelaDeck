@@ -3,7 +3,9 @@ package models
 
 import (
 	"context"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -31,21 +33,31 @@ type File struct {
 }
 
 type Item struct {
-	ID    string  `json:"id"`
-	Repo  string  `json:"repo"`
-	File  string  `json:"file"`
-	Dest  string  `json:"dest"`
-	Set   string  `json:"set"`
-	GB    float64 `json:"gb,omitempty"`
-	Keep  bool    `json:"keep,omitempty"` // keep the repo sub-folder under dest
-	State string  `json:"state"`          // missing | partial | queued | downloading | installed | error
-	Done  int64   `json:"done"`
-	Total int64   `json:"total"`
-	Error string  `json:"error,omitempty"`
+	ID   string `json:"id"`
+	Repo string `json:"repo"`
+	File string `json:"file"`
+	Dest string `json:"dest"`
+	Set  string `json:"set"`
+	// MS is the ModelScope repository holding a byte-identical copy, if any.
+	MS    string `json:"ms,omitempty"`
+	Size  int64  `json:"size"`
+	SHA   string `json:"sha256"`
+	Keep  bool   `json:"keep,omitempty"` // keep the repo sub-folder under dest
+	State string `json:"state"`          // missing | partial | queued | downloading | verifying | installed | error
+	Done  int64  `json:"done"`
+	Total int64  `json:"total"`
+	Error string `json:"error,omitempty"`
 }
 
+// Download sources.
+const (
+	HuggingFace = "huggingface"
+	ModelScope  = "modelscope"
+)
+
 type Store struct {
-	cfg *config.Config
+	cfg   *config.Config
+	items []Item
 
 	mu     sync.Mutex
 	state  map[string]*progress
@@ -60,7 +72,7 @@ type progress struct {
 }
 
 func New(cfg *config.Config) *Store {
-	return &Store{cfg: cfg, state: map[string]*progress{}, slot: make(chan struct{}, 1), client: &http.Client{}}
+	return &Store{cfg: cfg, items: catalog(), state: map[string]*progress{}, slot: make(chan struct{}, 1), client: &http.Client{}}
 }
 
 // Installed scans every model root; the first root wins on duplicate names.
@@ -114,7 +126,7 @@ func catalog() []Item {
 func (s *Store) target(it Item) string { return filepath.Join(s.cfg.ModelsDir(), it.rel()) }
 
 func (s *Store) Catalog() []Item {
-	items := catalog()
+	items := append([]Item(nil), s.items...)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range items {
@@ -138,8 +150,8 @@ func (s *Store) Catalog() []Item {
 	return items
 }
 
-func find(id string) (Item, error) {
-	for _, it := range catalog() {
+func (s *Store) find(id string) (Item, error) {
+	for _, it := range s.items {
 		if it.ID == id {
 			return it, nil
 		}
@@ -147,15 +159,39 @@ func find(id string) (Item, error) {
 	return Item{}, fmt.Errorf("unknown model %q", id)
 }
 
-// Download starts a resumable background transfer.
-func (s *Store) Download(id string) error {
-	it, err := find(id)
+// url builds the download address of an item on a source.
+func (s *Store) url(it Item, source string) (string, error) {
+	env, base, repo, branch := "HF_ENDPOINT", "https://huggingface.co", it.Repo, "/resolve/main/"
+	switch source {
+	case "", HuggingFace:
+	case ModelScope:
+		if it.MS == "" {
+			return "", fmt.Errorf("%s is not available on ModelScope", it.File)
+		}
+		env, base, repo, branch = "MODELSCOPE_ENDPOINT", "https://modelscope.cn/models", it.MS, "/resolve/master/"
+	default:
+		return "", fmt.Errorf("unknown download source %q", source)
+	}
+	if v := s.cfg.Getenv(env); v != "" {
+		base = strings.TrimRight(v, "/")
+	}
+	return base + "/" + repo + branch + it.File, nil
+}
+
+// Download starts a resumable background transfer. Sources hold identical
+// files, so a partial download may be resumed from either.
+func (s *Store) Download(id, source string) error {
+	it, err := s.find(id)
+	if err != nil {
+		return err
+	}
+	url, err := s.url(it, source)
 	if err != nil {
 		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if p := s.state[id]; p != nil && (p.state == "queued" || p.state == "downloading") {
+	if p := s.state[id]; p != nil && p.state != "error" {
 		return nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -167,7 +203,7 @@ func (s *Store) Download(id string) error {
 		select {
 		case s.slot <- struct{}{}:
 			s.set(func() { p.state = "downloading" })
-			err = s.fetch(ctx, it, p)
+			err = s.fetch(ctx, it, url, source != ModelScope, p)
 			<-s.slot
 		case <-ctx.Done():
 		}
@@ -200,11 +236,8 @@ func (s *Store) Cancel(id string) {
 	}
 }
 
-func (s *Store) fetch(ctx context.Context, it Item, p *progress) error {
-	endpoint := strings.TrimRight(s.cfg.Getenv("HF_ENDPOINT"), "/")
-	if endpoint == "" {
-		endpoint = "https://huggingface.co"
-	}
+// fetch downloads into a .part file and installs it once the hash matches.
+func (s *Store) fetch(ctx context.Context, it Item, url string, isHF bool, p *progress) error {
 	dst := s.target(it)
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
@@ -214,12 +247,37 @@ func (s *Store) fetch(ctx context.Context, it Item, p *progress) error {
 	if st, err := os.Stat(part); err == nil {
 		have = st.Size()
 	}
-	req, err := http.NewRequestWithContext(ctx, "GET", endpoint+"/"+it.Repo+"/resolve/main/"+it.File, nil)
+	if have > it.Size {
+		have = 0
+	}
+	if have < it.Size {
+		if err := s.transfer(ctx, url, isHF, part, have, it.Size, p); err != nil {
+			return err
+		}
+	}
+	s.set(func() { p.state, p.done, p.total = "verifying", it.Size, it.Size })
+	sum, size, err := hashFile(ctx, part)
+	if err != nil {
+		return err
+	}
+	if size < it.Size {
+		return fmt.Errorf("download incomplete; start it again to resume")
+	}
+	if sum != it.SHA {
+		os.Remove(part)
+		return fmt.Errorf("checksum mismatch; the downloaded file was removed")
+	}
+	return os.Rename(part, dst)
+}
+
+func (s *Store) transfer(ctx context.Context, url string, isHF bool, part string, have, size int64, p *progress) error {
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("User-Agent", "teladeck")
-	if t := s.cfg.Getenv("HF_TOKEN"); t != "" {
+	// The Hugging Face token must never reach another service.
+	if t := s.cfg.Getenv("HF_TOKEN"); t != "" && isHF {
 		req.Header.Set("Authorization", "Bearer "+t) // dropped by net/http on cross-host redirects
 	}
 	if have > 0 {
@@ -236,9 +294,6 @@ func (s *Store) fetch(ctx context.Context, it Item, p *progress) error {
 		flags, have = flags|os.O_TRUNC, 0
 	case http.StatusPartialContent:
 		flags |= os.O_APPEND
-	case http.StatusRequestedRangeNotSatisfiable:
-		os.Remove(part)
-		return fmt.Errorf("stale partial file removed; start the download again")
 	default:
 		return fmt.Errorf("download failed: %s", res.Status)
 	}
@@ -247,7 +302,7 @@ func (s *Store) fetch(ctx context.Context, it Item, p *progress) error {
 		return err
 	}
 	defer f.Close()
-	s.set(func() { p.done, p.total = have, have+max(res.ContentLength, 0) })
+	s.set(func() { p.done, p.total = have, size })
 	buf := make([]byte, 1<<20)
 	for {
 		n, rerr := res.Body.Read(buf)
@@ -258,14 +313,33 @@ func (s *Store) fetch(ctx context.Context, it Item, p *progress) error {
 			s.set(func() { p.done += int64(n) })
 		}
 		if rerr == io.EOF {
-			break
+			return f.Close()
 		}
 		if rerr != nil {
 			return rerr
 		}
 	}
-	if err := f.Close(); err != nil {
-		return err
+}
+
+func hashFile(ctx context.Context, path string) (string, int64, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", 0, err
 	}
-	return os.Rename(part, dst)
+	defer f.Close()
+	h := sha256.New()
+	var size int64
+	buf := make([]byte, 1<<20)
+	for ctx.Err() == nil {
+		n, err := f.Read(buf)
+		h.Write(buf[:n])
+		size += int64(n)
+		if err == io.EOF {
+			return hex.EncodeToString(h.Sum(nil)), size, nil
+		}
+		if err != nil {
+			return "", 0, err
+		}
+	}
+	return "", 0, ctx.Err()
 }

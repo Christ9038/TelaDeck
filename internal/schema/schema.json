@@ -143,6 +143,7 @@
     {"k":"H3_DATA","l":["Auxiliary tools root","辅助工具目录"]},
     {"k":"TMPDIR","l":["Temp directory","临时目录"]},
     {"k":"HF_ENDPOINT","l":["Hugging Face endpoint (mirror)","Hugging Face 地址（镜像）"]},
+    {"k":"MODELSCOPE_ENDPOINT","l":["ModelScope endpoint","ModelScope 地址"]},
     {"k":"HF_TOKEN","l":["Hugging Face token","Hugging Face 令牌"]}
   ]
 }

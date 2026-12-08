@@ -11,7 +11,7 @@ A bilingual (English / Chinese) web UI and API server for [sfumato-ai/tela](http
 - **Storyboard** (`--shots`) and **batch** (`--guides`)
 - **RefMod** building and management, checkpoint **quantization**
 - **Jobs**: single-GPU queue, live terminal preview, cancel, gallery, reuse settings
-- **Models**: list installed weights, resumable Hugging Face downloads
+- **Models**: list installed weights, resumable downloads from Hugging Face or ModelScope, verified by SHA-256
 - **System**: `tela doctor`, tela environment variables
 - **API**: `tela serve` compatible routes plus `/api/*`; optional resident mode keeps models loaded
 
@@ -25,7 +25,7 @@ Build on a development machine (Go 1.25+, Node 20+):
 make linux        # dist/teladeck-linux-amd64
 ```
 
-Copy it to the GPU machine and run it. It listens on `0.0.0.0:8080`; an access token is generated on first start, printed to the log and stored in `~/.teladeck/token`.
+Copy it to the GPU machine and run it. It listens on `0.0.0.0:8080` and asks for no login, so anyone who can reach the port controls the server. On a shared network add `--auth`: a token is generated, printed to the log and stored in `~/.teladeck/token`.
 
 | Flag | Meaning |
 |---|---|
@@ -33,9 +33,9 @@ Copy it to the GPU machine and run it. It listens on `0.0.0.0:8080`; an access t
 | `--tela <path>` | tela binary, default PATH then `~/.local/bin/tela` |
 | `--data <dir>` | Uploads, jobs and settings, default `~/.teladeck` |
 | `--root <dir>` | Extra directory the UI may read (repeatable) |
-| `--no-auth` | No token: anyone who reaches the port controls the server |
-| `--open-v1` | `/v1`, `/health`, `/free`, `/render` without a token (needed by the ComfyUI nodes) |
-| `--tls-cert` / `--tls-key` | Serve HTTPS. Without it the token travels in clear text; use on trusted networks only |
+| `--auth` | Require an access token (off by default) |
+| `--open-v1` | `/v1`, `/health`, `/free`, `/render` without a token when `--auth` is on (needed by the ComfyUI nodes) |
+| `--tls-cert` / `--tls-key` | Serve HTTPS. Without it traffic, including any token, is in clear text; use on trusted networks only |
 
 ## Notes
 
@@ -44,6 +44,10 @@ Copy it to the GPU machine and run it. It listens on `0.0.0.0:8080`; an access t
 - Flags follow tela 0.5.6. Newer ones can be passed as extra arguments.
 - Not included: the ComfyUI nodes, tela's developer scripts, Windows support.
 - tela is licensed under BSL 1.1; model weights have their own licenses.
+
+## Download sources
+
+Not every file is on ModelScope: the INT4 text encoder, the INT4/NVFP4 image checkpoints, AnyFlow2 and the Viggle INT4/NVFP4 checkpoints are Hugging Face only. The INT4/NVFP4 ref2va and fl2va checkpoints come from a third-party mirror (`AntaresX/minimax-h3-tela-dit`). The INT8 set is complete on ModelScope.
 
 ## Develop
 
