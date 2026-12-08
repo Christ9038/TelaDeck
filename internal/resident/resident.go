@@ -10,11 +10,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -33,6 +36,9 @@ type Resident struct {
 	done  chan struct{}
 	log   ring
 	ready bool
+	// strict: the server rejects some options per request (tela >= 0.5.14).
+	strict bool
+	args   []string // start arguments of the running server
 }
 
 // ring keeps the tail of the server log.
@@ -101,10 +107,16 @@ func (r *Resident) Start() error {
 		return fmt.Errorf("port %d is already in use", s.Port)
 	}
 	args := append([]string{"serve"}, s.Args...)
+	// Newer servers refuse file paths unless told otherwise; ours is loopback only.
+	strict := strictHTTP(r.cfg.TelaBin)
+	if strict {
+		args = append(args, "--allow-local-paths")
+	}
 	// Listen last so user arguments cannot expose it beyond loopback.
 	args = append(args, fmt.Sprintf("--listen=127.0.0.1:%d", s.Port))
 	cmd := exec.Command(r.cfg.TelaBin, args...)
-	cmd.Env = r.cfg.Environ()
+	// An inherited API key would lock TelaDeck out of its own server.
+	cmd.Env = slices.DeleteFunc(r.cfg.Environ(), func(e string) bool { return strings.HasPrefix(e, "TELA_API_KEY=") })
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.log.reset()
@@ -114,7 +126,7 @@ func (r *Resident) Start() error {
 		return err
 	}
 	done := make(chan struct{})
-	r.cmd, r.done = cmd, done
+	r.cmd, r.done, r.strict, r.args = cmd, done, strict, s.Args
 	go func() {
 		cmd.Wait()
 		close(done)
@@ -178,13 +190,25 @@ func (r *Resident) call(ctx context.Context, method, path string, body any) ([]b
 	return data, err
 }
 
+// readyPath: newer servers answer /health while still loading weights.
+func (r *Resident) readyPath() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.strict {
+		return "/readyz"
+	}
+	return "/health"
+}
+
 func (r *Resident) Status() Status {
 	st := Status{Running: r.running(), Log: r.log.String()}
 	if st.Running {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
 		if b, err := r.call(ctx, "GET", "/health", nil); err == nil {
-			st.Ready, st.Health = true, b
+			st.Health = b
+			_, err = r.call(ctx, "GET", r.readyPath(), nil)
+			st.Ready = err == nil
 		}
 	}
 	return st
@@ -201,6 +225,67 @@ func (r *Resident) Release() {
 		// A server that cannot release VRAM must not share the GPU.
 		r.Stop()
 	}
+}
+
+var versionRe = regexp.MustCompile(`tela (\d+)\.(\d+)\.(\d+)`)
+
+// strictHTTP assumes the newer rules when the version cannot be read.
+func strictHTTP(bin string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, _ := exec.CommandContext(ctx, bin, "--version").Output()
+	m := versionRe.FindSubmatch(out)
+	if m == nil {
+		return true
+	}
+	var v [3]int
+	for i := range v {
+		v[i], _ = strconv.Atoi(string(m[i+1]))
+	}
+	return slices.Compare(v[:], []int{0, 5, 14}) >= 0
+}
+
+// startOnly are options a strict server takes only on its command line.
+var startOnly = []string{"preset", "quant", "vram-budget", "gpu-limit", "image-vae", "dwd-adapter"}
+
+// startValues collects the values of --key=v or --key v in args.
+func startValues(args []string, key string) []string {
+	var out []string
+	for i, a := range args {
+		if v, ok := strings.CutPrefix(a, "--"+key+"="); ok {
+			out = append(out, v)
+		} else if a == "--"+key && i+1 < len(args) {
+			out = append(out, args[i+1])
+		}
+	}
+	return out
+}
+
+// translate builds the serve request. On a strict server a start-only option is
+// accepted only when the server already runs with the same value.
+func translate(r jobs.Request, strict bool, args []string) (map[string]any, bool) {
+	if strict {
+		params := maps.Clone(r.Params)
+		for _, k := range startOnly {
+			v, ok := params[k]
+			if !ok {
+				continue
+			}
+			if !slices.Equal(v, startValues(args, k)) {
+				return nil, false
+			}
+			delete(params, k)
+		}
+		r.Params = params
+	}
+	return body(r)
+}
+
+func (r *Resident) translate(req jobs.Request) (map[string]any, bool) {
+	r.mu.Lock()
+	strict, args := r.strict, r.args
+	r.mu.Unlock()
+	return translate(req, strict, args)
 }
 
 // fields that map one-to-one onto serve's JSON request.
@@ -246,7 +331,7 @@ func body(r jobs.Request) (map[string]any, bool) {
 }
 
 func (r *Resident) Accepts(req jobs.Request) bool {
-	_, ok := body(req)
+	_, ok := r.translate(req)
 	// serve's video route rejects a single frame; stills need an image format.
 	if !isImage(req) && req.Params.Get("frames") == "1" {
 		return false
@@ -262,7 +347,7 @@ func isImage(p jobs.Request) bool {
 func (r *Resident) waitReady(ctx context.Context) error {
 	deadline := time.Now().Add(10 * time.Minute)
 	for time.Now().Before(deadline) {
-		if _, err := r.call(ctx, "GET", "/health", nil); err == nil {
+		if _, err := r.call(ctx, "GET", r.readyPath(), nil); err == nil {
 			return nil
 		}
 		if !r.running() {
@@ -278,7 +363,10 @@ func (r *Resident) waitReady(ctx context.Context) error {
 }
 
 func (r *Resident) Run(ctx context.Context, j jobs.Job, dir string, progress func(int)) error {
-	req, _ := body(j.Request)
+	req, ok := r.translate(j.Request)
+	if !ok {
+		return errors.New("resident server settings changed; submit the job again")
+	}
 	if err := r.waitReady(ctx); err != nil {
 		return err
 	}

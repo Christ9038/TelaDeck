@@ -55,3 +55,6 @@ window-blend
 window-frames
 window-overlap
 window-rope
+preview-scale
+ram-budget
+spill-dir

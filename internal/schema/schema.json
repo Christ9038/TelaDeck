@@ -1,5 +1,5 @@
 {
-  "telaVersion": "0.5.6",
+  "telaVersion": "0.5.16",
   "groups": {
     "basic": ["Prompt", "提示词"],
     "model": ["Model & precision", "模型与精度"],
@@ -31,12 +31,12 @@
     {"k":"checkpoint","g":"model","t":"model","dir":"diffusion_models","l":["Checkpoint (DiT)","主模型 (DiT)"],"h":["Defaults to the preset's checkpoint.","默认使用预设里的模型。"]},
     {"k":"text-encoder","g":"model","t":"model","dir":"text_encoders","l":["Text encoder","文本编码器"],"h":["Auto-selected when empty.","留空时自动选择。"]},
     {"k":"lora","g":"model","t":"lora","repeat":true,"l":["LoRA","LoRA"],"h":["file[:strength[:fold|branch|ref]]. Add \"none\" first to clear preset LoRAs.","文件[:强度[:fold|branch|ref]]。先添加 none 可清除预设自带的 LoRA。"]},
-    {"k":"quant","g":"model","t":"quant","repeat":true,"l":["Quantization","量化方式"],"h":["nvfp4* and attn fp4 need Blackwell; w4a4 and vae-video-dec int4 need Ampere/Ada.","nvfp4* 和 attn fp4 需要 Blackwell；w4a4 和 vae-video-dec int4 需要 Ampere/Ada。"]},
+    {"k":"quant","g":"model","t":"quant","repeat":true,"l":["Quantization","量化方式"],"h":["dit nvfp4* and attn fp4 need Blackwell (text nvfp4* also runs on Ampere/Ada); w4a4 and vae-video-dec int4 need Ampere/Ada.","dit nvfp4* 和 attn fp4 需要 Blackwell（text nvfp4* 也支持 Ampere/Ada）；w4a4 和 vae-video-dec int4 需要 Ampere/Ada。"]},
     {"k":"device","g":"model","t":"int","min":0,"d":"0","l":["GPU index","GPU 序号"]},
 
     {"k":"ref","g":"refs","t":"ref","repeat":true,"l":["References","参考素材"],"h":["Image, video or audio. Size: WxH or 0.5mp (video: mp only). Windows: w0, w0-2, w0,2.","图片、视频或音频。尺寸：WxH 或 0.5mp（视频只支持 mp）。分窗：w0、w0-2、w0,2。"]},
     {"k":"refmod","g":"refs","t":"refmod","repeat":true,"l":["RefMods","RefMod 模块"],"h":["name[:strength 0..1[:copies 1..10]]","名称[:强度 0..1[:份数 1..10]]"]},
-    {"k":"first-frame","g":"refs","t":"file","accept":"image","l":["First frame","首帧"],"h":["FL2VA. Cannot be combined with image or video references.","FL2VA 首帧。不能与图片或视频参考同时使用。"]},
+    {"k":"first-frame","g":"refs","t":"file","accept":"image","l":["First frame","首帧"],"h":["Opening keyframe. Can be combined with references and pins on other frames.","开头关键帧。可与参考素材、其他帧号的固定关键帧同时使用。"]},
     {"k":"last-frame","g":"refs","t":"file","accept":"image","l":["Last frame","尾帧"],"h":["Use the same image as the first frame for a seamless loop.","与首帧用同一张图可得到无缝循环。"]},
     {"k":"pins","g":"refs","t":"string","l":["Pinned frames","固定关键帧"],"h":["Frame index per image reference, e.g. 12,184 or none,0.","按图片参考顺序给出帧号，如 12,184 或 none,0。"]},
     {"k":"keyframe-until","g":"refs","t":"float","min":0,"max":1,"d":"0.0","l":["Keyframe release sigma","关键帧释放阈值"]},
@@ -64,14 +64,16 @@
     {"k":"mask","g":"edit","t":"mask","accept":"image,video","l":["Mask","遮罩"],"h":["White = edit, black = keep. Suffixes: :invert :grow=8 :feather=12","白色重绘，黑色保留。后缀：:invert :grow=8 :feather=12"]},
     {"k":"denoise","g":"edit","t":"float","min":0,"max":1,"d":"1.0","l":["Denoise strength","重绘强度"]},
     {"k":"diff-diffusion","g":"edit","t":"enum","o":["auto","on","off"],"d":"auto","l":["Differential diffusion","差分扩散"]},
-    {"k":"facefix","g":"edit","t":"onoff","d":"off","l":["FaceFix","修脸 FaceFix"],"h":["Needs canvas and mask.","需要同时指定底图和遮罩。"]},
+    {"k":"facefix","g":"edit","t":"onoff","d":"off","l":["FaceFix","修脸 FaceFix"],"h":["Needs canvas and mask; not with Remake, first/last frame or pins.","需要底图和遮罩；不能与 Remake、首尾帧或固定关键帧同用。"]},
 
     {"k":"window-frames","g":"window","t":"int","min":0,"d":"0","l":["Window length","窗口帧数"],"h":["0 = single pass when VRAM allows.","0 表示显存够时单次生成。"]},
     {"k":"window-overlap","g":"window","t":"int","min":0,"d":"0","l":["Window overlap","窗口重叠帧数"]},
     {"k":"window-blend","g":"window","t":"combo","o":["auto","average","pin","warmup:4:5"],"d":"auto","l":["Window blend","窗口融合"],"h":["auto, average, pin[:carry], warmup[:steps[:carry]]","auto、average、pin[:carry]、warmup[:steps[:carry]]"]},
     {"k":"window-rope","g":"window","t":"enum","o":["local","global"],"d":"local","l":["Window RoPE","窗口 RoPE"]},
 
-    {"k":"vram-budget","g":"perf","t":"combo","o":["auto","6gb","8gb","12gb","16gb","24gb"],"d":"auto","l":["VRAM budget","显存上限"]},
+    {"k":"vram-budget","g":"perf","t":"combo","o":["auto","3gb","4gb","6gb","8gb","12gb","16gb","24gb"],"d":"auto","l":["VRAM budget","显存上限"]},
+    {"k":"ram-budget","g":"perf","t":"combo","o":["auto","6gb","8gb","12gb","16gb"],"d":"auto","l":["Host RAM budget","内存上限"],"h":["Weights that do not fit are spilled to the spill directory.","放不下的权重会暂存到暂存目录。"]},
+    {"k":"spill-dir","g":"perf","t":"path","l":["Spill directory","暂存目录"],"h":["On a local NVMe SSD with 20-30 GB free, not a RAM disk.","应在本地 NVMe 固态硬盘上（留 20–30 GB），不要用内存盘。"]},
     {"k":"gpu-limit","g":"perf","t":"string","d":"100","l":["GPU duty limit","GPU 占用上限"],"h":["10..100, off or auto.","10..100、off 或 auto。"]},
     {"k":"spark","g":"perf","t":"onoff","l":["Spark sparse attention","Spark 稀疏注意力"]},
     {"k":"spark-topk","g":"perf","t":"float","l":["Spark top-k","Spark top-k"]},
@@ -88,6 +90,7 @@
 
     {"k":"format","g":"output","t":"enum","o":["mp4","png","jpg","webp"],"d":"mp4","virtual":true,"l":["File type","文件类型"],"h":["Image types render a single frame.","图片格式会生成单帧。"]},
     {"k":"name","g":"output","t":"string","l":["Filename template","文件名模板"],"h":["%date:yyyy-MM-dd% %counter% %prompt% %guide% %ref% %seed% %model% %quant% %w% %h% %frames%","%date:yyyy-MM-dd% %counter% %prompt% %guide% %ref% %seed% %model% %quant% %w% %h% %frames%"]},
+    {"k":"preview-scale","g":"output","t":"float","min":0.5,"max":4,"d":"1","l":["Live preview scale","实时预览缩放"]},
     {"k":"crf","g":"output","t":"int","min":0,"max":51,"d":"16","l":["CRF quality","CRF 画质"],"h":["0 is lossless.","0 为无损。"]},
     {"k":"pix-fmt","g":"output","t":"enum","o":["yuv420p","yuv444p"],"d":"yuv420p","l":["Pixel format","像素格式"]},
 
@@ -135,6 +138,8 @@
     {"k":"TELA_OVERWRITE","l":["Overwrite existing files (1)","覆盖已有文件 (1)"]},
     {"k":"TELA_CRF","l":["Default CRF","默认 CRF"]},
     {"k":"TELA_VRAM_BUDGET","l":["VRAM ceiling","显存上限"]},
+    {"k":"TELA_RAM_BUDGET","l":["Host RAM budget","内存上限"]},
+    {"k":"TELA_SPILL_DIR","l":["Weight spill directory","权重暂存目录"]},
     {"k":"TELA_GPU_LIMIT","l":["GPU duty limit","GPU 占用上限"]},
     {"k":"TELA_PRELOAD_CODECS","l":["Preload codecs (on)","预加载编解码器 (on)"]},
     {"k":"H3_HOST_RAM_MB","l":["Override host RAM (MiB)","覆盖主机内存值 (MiB)"]},

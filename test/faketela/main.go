@@ -78,7 +78,7 @@ func main() {
 	args := os.Args[2:]
 	switch os.Args[1] {
 	case "--version":
-		fmt.Println("sfumato tela 0.5.6-fake (abi v5)")
+		fmt.Println("sfumato tela 0.5.16-fake (abi v5)")
 	case "doctor":
 		json.NewEncoder(os.Stdout).Encode(map[string]any{"ok": true, "abi_version": 5,
 			"gpu": map[string]any{"ok": true, "name": "Fake GPU", "cc": 89, "vram_free_mb": 15000, "vram_total_mb": 16000}})
@@ -117,8 +117,25 @@ func serve(listen string) {
 	reply := func(w http.ResponseWriter, v any) { json.NewEncoder(w).Encode(v) }
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { reply(w, map[string]any{"status": "ok"}) })
+	// Like tela, report healthy before the weights are ready.
+	ready := time.Now().Add(delay())
+	loading := func(w http.ResponseWriter) bool {
+		if time.Now().Before(ready) {
+			http.Error(w, `{"error":{"message":"server is still loading weights"}}`, http.StatusServiceUnavailable)
+			return true
+		}
+		return false
+	}
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
+		if !loading(w) {
+			reply(w, map[string]any{"ready": true})
+		}
+	})
 	mux.HandleFunc("POST /free", func(w http.ResponseWriter, _ *http.Request) { reply(w, map[string]any{"ok": true}) })
 	mux.HandleFunc("POST /v1/images/generations", func(w http.ResponseWriter, _ *http.Request) {
+		if loading(w) {
+			return
+		}
 		tmp := filepath.Join(os.TempDir(), "faketela.png")
 		writePNG(tmp)
 		b, _ := os.ReadFile(tmp)

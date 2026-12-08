@@ -41,7 +41,7 @@ Copy it to the GPU machine and run it. It listens on `0.0.0.0:8080` and asks for
 
 - With neither model nor preset set, tela uses its default preset, whose Singularity checkpoint is not in the official download list. Use a quick-start recipe or pick a checkpoint.
 - By default each job starts tela afresh. Resident mode reuses loaded models for plain renders, without step preview; cancelling restarts the resident server.
-- Flags follow tela 0.5.6. Newer ones can be passed as extra arguments.
+- Flags follow tela 0.5.16. With tela 0.5.14 or newer, resident mode takes preset, quantization, VRAM/GPU limits, image VAE and DWD adapter only from its start arguments; jobs asking for other values run through the CLI. Newer ones can be passed as extra arguments.
 - Not included: the ComfyUI nodes, tela's developer scripts, Windows support.
 - tela is licensed under BSL 1.1; model weights have their own licenses.
 

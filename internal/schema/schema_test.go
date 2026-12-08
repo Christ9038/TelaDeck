@@ -69,11 +69,16 @@ func TestValidateAndArgs(t *testing.T) {
 		t.Errorf("args = %q", got)
 	}
 
+	if err := Validate("render", Params{"prompt": {"x"}, "first-frame": {"/a.png"}, "ref": {"/b.png:1mp"}, "pins": {"12"}}); err != nil {
+		t.Errorf("keyframes with references: %v", err)
+	}
+
 	bad := []Params{
 		{},
 		{"prompt": {"x"}, "width": {"64"}},
 		{"prompt": {"x"}, "mask": {"/m.png"}},
-		{"prompt": {"x"}, "first-frame": {"/a.png"}, "ref": {"/b.png:1mp"}},
+		{"prompt": {"x"}, "canvas": {"/c.png"}, "mask": {"/m.png"}, "facefix": {"on"}, "pins": {"0"}},
+		{"prompt": {"x"}, "dwd-adapter": {"d.safetensors"}, "cfg": {"4"}},
 		{"prompt": {"x"}, "window-frames": {"90"}, "cfg": {"4"}},
 		{"prompt": {"x"}, "window-frames": {"90"}, "sampler": {"er_sde"}, "window-blend": {"average"}},
 		{"prompt": {"x"}, "crf": {"99"}},

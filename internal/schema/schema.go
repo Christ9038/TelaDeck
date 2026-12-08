@@ -191,19 +191,17 @@ func validateRender(p Params) error {
 	if has("facefix") && !has("mask") {
 		return Errf("FaceFix needs a mask", "修脸需要指定遮罩")
 	}
-	videoRef, visualRef := false, false
+	if has("facefix") && (has("remake") || has("first-frame") || has("last-frame") || has("pins")) {
+		return Errf("FaceFix cannot be combined with Remake, first/last frame or pins",
+			"修脸不能与 Remake、首尾帧或固定关键帧同时使用")
+	}
+	if has("dwd-adapter") && num("cfg") > 1 {
+		return Errf("DWD adapter needs CFG <= 1", "DWD 适配器要求 CFG <= 1")
+	}
+	videoRef := false
 	for _, r := range p["ref"] {
 		path, _, _ := strings.Cut(r, ":")
-		switch MediaKind(path) {
-		case "video":
-			videoRef, visualRef = true, true
-		case "image":
-			visualRef = true
-		}
-	}
-	if (has("first-frame") || has("last-frame")) && (visualRef || len(p["guides"]) > 0 || has("pins")) {
-		return Errf("first/last frame cannot be combined with image or video references or pins",
-			"首尾帧不能与图片/视频参考或固定关键帧同时使用")
+		videoRef = videoRef || MediaKind(path) == "video"
 	}
 	if len(p["guides"]) > 0 && videoRef {
 		return Errf("batch mode cannot be combined with a video reference", "批量模式不能同时添加视频参考")

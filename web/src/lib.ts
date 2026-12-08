@@ -31,6 +31,7 @@ export type App = {
 export function quantSupported(cc: number, part: string, type: string) {
   if (!cc) return true
   const blackwell = cc === 120 || cc === 121
+  if (part === 'text' && type.startsWith('nvfp4')) return blackwell || cc === 86 || cc === 89
   if (type.startsWith('nvfp4') || (part.startsWith('attn') && type === 'fp4')) return blackwell
   if (type === 'w4a4' || (part === 'vae-video-dec' && type === 'int4')) return cc === 86 || cc === 89
   return true
