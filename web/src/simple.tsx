@@ -88,11 +88,12 @@ type State = {
   feature: Feature; prompt: string; first: string; last: string; refs: string[]; video: string; character: string
   ratio: string; quality: Quality | 'custom'; image: ImageSize | 'custom'; width: string; height: string
   seconds: string; sound: 'auto' | 'none' | 'file'; audio: string; fixed: boolean; seed: string; steps: string // '' keeps the feature's own
+  extraLoras?: { name: string; strength: string }[] // stacked on the feature's own LoRAs
 }
 const initial: State = {
   feature: 't2v', prompt: '', first: '', last: '', refs: [''], video: '', character: '',
   ratio: '16:9', quality: '768p', image: '2MP', width: '1344', height: '768',
-  seconds: '5', sound: 'auto', audio: '', fixed: false, seed: '42', steps: '',
+  seconds: '5', sound: 'auto', audio: '', fixed: false, seed: '42', steps: '', extraLoras: [],
 }
 
 const avatarPrompt = 'The person looks at the camera and speaks, lips moving in sync with the speech, with natural facial expressions and slight head movements. The camera stays still.'
@@ -129,7 +130,7 @@ function Choices<T extends string | number>({ label, options, value, onChange, n
 const promptModes: Record<Feature, string> = { t2v: 't2va', i2v: 'i2va', fl2va: 'fl2va', ref2va: 'ref2va', remake: 'ref2va', t2i: '', avatar: '' }
 
 export function Create() {
-  const { t, lang, setLevel } = useApp()
+  const { t, lang, setLevel, models: installedFiles } = useApp()
   const navigate = useNavigate()
   const models = useModels()
   const [s, setState] = useDraft<State>('simple', initial)
@@ -151,6 +152,10 @@ export function Create() {
   const speech = Number.isFinite(audioSeconds) ? audioSeconds : 0
   const frames = framesFor(avatar ? speech : Number(s.seconds) || 0)
   const steps = s.steps || String(defaultSteps(f))
+  const extras = s.extraLoras ?? []
+  const setExtra = (i: number, patch: Partial<{ name: string; strength: string }>) =>
+    setState((old) => ({ ...old, extraLoras: (old.extraLoras ?? []).map((l, j) => (i === j ? { ...l, ...patch } : l)) }))
+  const loraNames = installedFiles.filter((m) => m.folder === 'loras').map((m) => m.name)
   const { values: preset, missing } = resolve(f, models.installed, models.source, large)
   const badSize = custom && !(width > 0 && height > 0 && width % 32 === 0 && height % 32 === 0)
 
@@ -171,8 +176,11 @@ export function Create() {
     // A step count of one's own replaces the preset's fixed schedule.
     const { knots, ...rest } = preset
     const own = steps !== String(defaultSteps(f))
+    const added = extras.filter((l) => l.name.trim()).map((l) => `${l.name.trim()}:${l.strength.trim() || '1'}`)
+    const lora = [...((preset.lora as string[] | undefined) ?? []), ...added]
     return {
     ...(own ? { ...rest, steps } : preset),
+    ...(lora.length && { lora }),
     // tela always needs a prompt; a swap has an obvious one.
     prompt: s.prompt.trim() || (f === 'remake' ? swapPrompt : avatar ? avatarPrompt : ''),
     size,
@@ -291,6 +299,20 @@ export function Create() {
             {s.sound === 'file' && <Asset label={t('soundFile')} accept="audio,video" value={s.audio} onChange={(audio) => set({ audio })} />}
           </>
         )}
+        <div className="field">
+          <span>{t('extraLora')}</span>
+          {extras.map((l, i) => (
+            <div className="row" key={i}>
+              <div className="grow"><PathInput value={l.name} list={loraNames} placeholder={t('pathOrName')} onChange={(name) => setExtra(i, { name })} /></div>
+              <input type="number" min="-4" max="4" step="0.05" aria-label={t('strength')} title={t('strength')} style={{ width: 90 }} value={l.strength} onChange={(e) => setExtra(i, { strength: e.target.value })} />
+              <button type="button" onClick={() => set({ extraLoras: extras.filter((_, j) => j !== i) })}>{t('remove')}</button>
+            </div>
+          ))}
+          <div className="row">
+            <button type="button" onClick={() => set({ extraLoras: [...extras, { name: '', strength: '1' }] })}>+ {t('add')}</button>
+            <small>{t('extraLoraNote')}</small>
+          </div>
+        </div>
         <Choices label={t('steps')} options={stepChoices.map(String)} value={steps} onChange={(steps) => set({ steps })}
           name={(n) => (n === String(defaultSteps(f)) ? `${n} ${t('recommended')}` : n)} />
         <div className="row">

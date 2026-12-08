@@ -57,6 +57,8 @@ export const dict = {
   portrait: ['Person (picture)', '人物图片'], speech: ['Speech audio', '要说的音频'], actingPrompt: ['Action and expression (optional)', '动作和神态（可不填）'],
   needAvatar: ['Add the picture and the audio.', '请添加人物图片和音频。'], readingAudio: ['Waiting for the audio length…', '正在读取音频时长…'],
   speechLength: ['Audio', '音频'], slowNote: ['long: this can take hours', '较长：可能要等几个小时'],
+  extraLora: ['Extra LoRA', '附加 LoRA'], pathOrName: ['LoRA file', 'LoRA 文件'],
+  extraLoraNote: ['Stacked on the feature\'s own speed-up model. Strength 0.5–1 is typical; layers tela cannot apply are skipped automatically.', '叠加在功能自带的加速模型之上。强度一般 0.5–1；tela 无法应用的层会自动跳过。'],
   steps: ['Steps', '步数'], recommended: ['(recommended)', '（推荐）'], customSteps: ['Or any step count', '或自定义步数'],
   stepsNote: ['The recommended count is what the speed-up model is made for; more steps take longer and are not necessarily better.', '推荐值是加速模型的设计步数；步数越多越慢，效果不一定更好。'],
   i2v: ['Image → video', '图生视频'], t2vHelp: ['Describe it, get a video', '一段文字生成视频'], i2vHelp: ['Animate a picture', '让一张图动起来'],
