@@ -54,9 +54,19 @@ export const features: { id: Feature; icon: string; values: Values }[] = [
   { id: 'avatar', icon: '🗣️', values: lightx },
 ]
 
-/** The step count each feature's distilled model or LoRA is made for. */
-export const defaultSteps = (feature: Feature) => (['ref2va', 't2i', 'remake'].includes(feature) ? 6 : 8)
-export const stepChoices = [4, 6, 8, 10, 12, 16, 25]
+/** The step count each feature's distilled model or LoRA is made for; 25 for the base model without one. */
+export const defaultSteps = (feature: Feature, noTurbo = false) => (noTurbo ? 25 : ['ref2va', 't2i', 'remake'].includes(feature) ? 6 : 8)
+export const stepChoices = [4, 6, 8, 10, 12, 16, 25, 32]
+
+/**
+ * Turns a feature's values into a run of the base model without its speed-up
+ * LoRA: euler with ComfyUI's beta schedule, the way LoRAs trained on plain
+ * Ref2VA are meant to run. Only the LoRAs given are kept.
+ */
+export function withoutTurbo(values: Values, steps: string, loras: string[]): Values {
+  const { knots: _, spark: __, lora: ___, ...rest } = values
+  return { ...rest, lora: ['none', ...loras], sampler: 'euler', cfg: '1.0', shift: '12/3', steps, schedule: 'beta' }
+}
 
 const textEncoder = /^qwen3vl_32b_minimax_h3_.*\.safetensors$/
 
@@ -64,7 +74,7 @@ const textEncoder = /^qwen3vl_32b_minimax_h3_.*\.safetensors$/
  * The values and model files one feature needs. An installed checkpoint wins;
  * otherwise ModelScope gets INT8, which is the set it has complete.
  */
-export function resolve(feature: Feature, installed: string[], source: string, large = false) {
+export function resolve(feature: Feature, installed: string[], source: string, large = false, noTurbo = false) {
   const preset = large ? recipes.find(([key]) => key === 'hiRes')![1] : features.find((f) => f.id === feature)!.values
   const want = preset.checkpoint as string
   const alt = int8For[want]
@@ -73,7 +83,7 @@ export function resolve(feature: Feature, installed: string[], source: string, l
   const values = int8 ? toInt8(base) : base
   const files = [
     values.checkpoint as string,
-    ...((values.lora as string[] | undefined) ?? []).map((l) => l.split(':')[0]).filter((l) => l !== 'none'),
+    ...(noTurbo ? [] : ((values.lora as string[] | undefined) ?? []).map((l) => l.split(':')[0]).filter((l) => l !== 'none')),
     ...(large ? ['ostris_h3_image_vae_fp16.safetensors'] : []),
     'minimax_h3_video_vae_int8_convrot.safetensors', 'minimax_h3_audio_vae_fp32.safetensors',
   ]

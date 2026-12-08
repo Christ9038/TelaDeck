@@ -5,7 +5,7 @@ import { PromptAssistant } from './assist'
 import { PathInput } from './fields'
 import { emptyForm, toRequest } from './form'
 import { api, baseName, bytes, errorText, fileURL, kindOf, setDraft, useApi, useApp, useDraft, type Job, type ModelFile, type Values } from './lib'
-import { defaultSteps, features, framesFor, imageSize, imageSizes, isLargeImage, lengths, nearestRatio, qualities, ratios, remakeSize, resolve, stepChoices, videoSize, type Feature, type ImageSize, type Quality } from './presets'
+import { defaultSteps, features, withoutTurbo, framesFor, imageSize, imageSizes, isLargeImage, lengths, nearestRatio, qualities, ratios, remakeSize, resolve, stepChoices, videoSize, type Feature, type ImageSize, type Quality } from './presets'
 
 type CatalogItem = { id: string; file: string; ms?: string; size: number; state: string; done: number; total: number; error?: string }
 
@@ -23,11 +23,11 @@ function useModels() {
 const busyStates = ['queued', 'downloading', 'verifying']
 
 /** What a feature still needs, with one button that fetches all of it. */
-function Missing({ feature, models, large }: { feature: Feature; models: ReturnType<typeof useModels>; large?: boolean }) {
+function Missing({ feature, models, large, noTurbo }: { feature: Feature; models: ReturnType<typeof useModels>; large?: boolean; noTurbo?: boolean }) {
   const { t, lang } = useApp()
   const { data, source, setSource, installed, reload } = models
   if (!data) return null
-  const { missing } = resolve(feature, installed, source, large)
+  const { missing } = resolve(feature, installed, source, large, noTurbo)
   if (!missing.length) return null
   const items = data.catalog.filter((c) => missing.includes(baseName(c.file)))
   const busy = items.filter((c) => busyStates.includes(c.state))
@@ -89,6 +89,7 @@ type State = {
   ratio: string; quality: Quality | 'custom'; image: ImageSize | 'custom'; width: string; height: string
   seconds: string; sound: 'auto' | 'none' | 'file'; audio: string; fixed: boolean; seed: string; steps: string // '' keeps the feature's own
   extraLoras?: { name: string; strength: string }[] // stacked on the feature's own LoRAs
+  noTurbo?: boolean // Ref2VA on the base model, without the speed-up LoRA
 }
 const initial: State = {
   feature: 't2v', prompt: '', first: '', last: '', refs: [''], video: '', character: '',
@@ -151,12 +152,14 @@ export function Create() {
   // A talking head lasts as long as its speech.
   const speech = Number.isFinite(audioSeconds) ? audioSeconds : 0
   const frames = framesFor(avatar ? speech : Number(s.seconds) || 0)
-  const steps = s.steps || String(defaultSteps(f))
+  const plain = f === 'ref2va' && !!s.noTurbo
+  const recommended = String(defaultSteps(f, plain))
+  const steps = s.steps || recommended
   const extras = s.extraLoras ?? []
   const setExtra = (i: number, patch: Partial<{ name: string; strength: string }>) =>
     setState((old) => ({ ...old, extraLoras: (old.extraLoras ?? []).map((l, j) => (i === j ? { ...l, ...patch } : l)) }))
   const loraNames = installedFiles.filter((m) => m.folder === 'loras').map((m) => m.name)
-  const { values: preset, missing } = resolve(f, models.installed, models.source, large)
+  const { values: preset, missing } = resolve(f, models.installed, models.source, large, plain)
   const badSize = custom && !(width > 0 && height > 0 && width % 32 === 0 && height % 32 === 0)
 
   const refs = f === 'ref2va' ? s.refs.filter(Boolean) : f === 'remake' ? [s.video, s.character].filter(Boolean) : []
@@ -175,12 +178,11 @@ export function Create() {
   const values = (): Values => {
     // A step count of one's own replaces the preset's fixed schedule.
     const { knots, ...rest } = preset
-    const own = steps !== String(defaultSteps(f))
+    const own = steps !== recommended
     const added = extras.filter((l) => l.name.trim()).map((l) => `${l.name.trim()}:${l.strength.trim() || '1'}`)
     const lora = [...((preset.lora as string[] | undefined) ?? []), ...added]
     return {
-    ...(own ? { ...rest, steps } : preset),
-    ...(lora.length && { lora }),
+    ...(plain ? withoutTurbo(preset, steps, added) : { ...(own ? { ...rest, steps } : preset), ...(lora.length && { lora }) }),
     // tela always needs a prompt; a swap has an obvious one.
     prompt: s.prompt.trim() || (f === 'remake' ? swapPrompt : avatar ? avatarPrompt : ''),
     size,
@@ -221,7 +223,13 @@ export function Create() {
         ))}
       </div>
       <div className="card">
-        <Missing feature={f} models={models} large={large} />
+        <Missing feature={f} models={models} large={large} noTurbo={plain} />
+        {f === 'ref2va' && (
+          <div className="field">
+            <label className="check"><input type="checkbox" checked={plain} onChange={(e) => set({ noTurbo: e.target.checked, steps: '' })} />{t('noTurbo')}</label>
+            <small>{t('noTurboNote')}</small>
+          </div>
+        )}
         {f === 'i2v' && <Asset label={t('firstImage')} accept="image" value={s.first} onChange={(first) => set({ first })} onShape={shape} />}
         {f === 'fl2va' && (
           <div className="grid">
@@ -314,10 +322,10 @@ export function Create() {
           </div>
         </div>
         <Choices label={t('steps')} options={stepChoices.map(String)} value={steps} onChange={(steps) => set({ steps })}
-          name={(n) => (n === String(defaultSteps(f)) ? `${n} ${t('recommended')}` : n)} />
+          name={(n) => (n === recommended ? `${n} ${t('recommended')}` : n)} />
         <div className="row">
           <span>{t('customSteps')}</span>
-          <input type="number" min="1" step="1" style={{ width: 110 }} value={s.steps} placeholder={String(defaultSteps(f))} onChange={(e) => set({ steps: e.target.value })} />
+          <input type="number" min="1" step="1" style={{ width: 110 }} value={s.steps} placeholder={recommended} onChange={(e) => set({ steps: e.target.value })} />
           <small>{t('stepsNote')}</small>
         </div>
         <div className="row">
