@@ -25,16 +25,29 @@ const (
 
 // runCLI runs tela under a pseudo terminal so its live HUD renders.
 func (m *Manager) runCLI(ctx context.Context, job Job, dir string) error {
-	argv, err := Build(m.cfg, job.Request, dir)
-	if err != nil {
-		return err
-	}
-	m.update(job.ID, true, func(j *Job) { j.Command = append([]string{"tela"}, argv...) })
 	log, err := os.OpenFile(filepath.Join(dir, "log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
 	}
 	defer log.Close()
+	params, notes, err := fixLoras(m.cfg, job.Request.Params)
+	if err != nil {
+		return err
+	}
+	for _, n := range notes {
+		line := []byte(n + "\r\n")
+		log.Write(line)
+		m.mu.Lock()
+		m.publish(Event{ID: job.ID, Log: line})
+		m.mu.Unlock()
+	}
+	req := job.Request
+	req.Params = params
+	argv, err := Build(m.cfg, req, dir)
+	if err != nil {
+		return err
+	}
+	m.update(job.ID, true, func(j *Job) { j.Command = append([]string{"tela"}, argv...) })
 
 	cmd := exec.Command(m.cfg.TelaBin, argv...)
 	cmd.Dir = dir
