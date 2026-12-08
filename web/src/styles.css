@@ -84,3 +84,11 @@ figure img, figure video { max-width: 100%; max-height: 70vh; display: block; }
   main { padding: 14px; }
   .routes { columns: 1; }
 }
+.segmented { display: flex; flex-wrap: wrap; gap: 4px; }
+.segmented.levels { flex-wrap: nowrap; margin-bottom: 10px; }
+.segmented.levels button { flex: 1; padding: 4px 2px; font-size: 12px; }
+.features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 12px; }
+@media (max-width: 720px) { .features { grid-template-columns: repeat(2, 1fr); } }
+.feature { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px; background: var(--card); white-space: normal; }
+.feature.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.preview { max-height: 160px; max-width: 100%; border-radius: 6px; align-self: flex-start; }

@@ -246,7 +246,7 @@ func strictHTTP(bin string) bool {
 }
 
 // startOnly are options a strict server takes only on its command line.
-var startOnly = []string{"preset", "quant", "vram-budget", "gpu-limit", "image-vae", "dwd-adapter"}
+var startOnly = []string{"preset", "quant", "vram-budget", "gpu-limit", "image-vae", "dwd-adapter", "video-vae", "video-vae-decode", "audio-vae"}
 
 // startValues collects the values of --key=v or --key v in args.
 func startValues(args []string, key string) []string {

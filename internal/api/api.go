@@ -139,6 +139,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /api/resident", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, s.Resident.Status()) })
 	m.HandleFunc("POST /api/resident/{action}", s.residentAction)
 
+	s.promptRoutes(m)
 	s.compatRoutes(m)
 	m.Handle("/", s.static())
 	return s.guard(m)

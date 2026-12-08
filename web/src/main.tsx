@@ -1,17 +1,50 @@
 import { StrictMode, useCallback, useEffect, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter, NavLink, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, NavLink, Route, Routes, useNavigate } from 'react-router-dom'
 import { Batch, Generate, Inpaint, Quantize, RefMod, Storyboard } from './create'
 import { initialLang, type Key, type Lang } from './i18n'
-import { api, Ctx, errorText, translate, type ModelFile, type Schema, type System } from './lib'
+import { api, Ctx, errorText, levels, translate, useApp, type Level, type ModelFile, type Schema, type System } from './lib'
 import { JobDetail, Jobs, Models, Service, SystemPage } from './manage'
+import { Create, FeatureModels } from './simple'
 import './styles.css'
 
-const pages: [path: string, key: Key, element: React.ReactNode][] = [
-  ['/', 'generate', <Generate />], ['/inpaint', 'inpaint', <Inpaint />], ['/storyboard', 'storyboard', <Storyboard />],
-  ['/batch', 'batch', <Batch />], ['/refmod', 'refmod', <RefMod />], ['/quantize', 'quantize', <Quantize />],
-  ['/jobs', 'jobs', <Jobs />], ['/models', 'models', <Models />], ['/system', 'system', <SystemPage />], ['/service', 'service', <Service />],
+type Page = [path: string, key: Key, element: React.ReactNode, from?: Level]
+// "from" is the lowest level that lists the page.
+const pages: Page[] = [
+  ['/inpaint', 'inpaint', <Inpaint />, 'advanced'], ['/storyboard', 'storyboard', <Storyboard />, 'advanced'],
+  ['/batch', 'batch', <Batch />, 'advanced'], ['/refmod', 'refmod', <RefMod />, 'advanced'], ['/quantize', 'quantize', <Quantize />, 'expert'],
+  ['/jobs', 'jobs', <Jobs />], ['/models', 'models', <Models />], ['/system', 'system', <SystemPage />], ['/service', 'service', <Service />, 'expert'],
 ]
+
+function Shell({ langButton }: { langButton: React.ReactNode }) {
+  const { t, level, setLevel, system } = useApp()
+  const navigate = useNavigate()
+  const home: Page = level === 'basic' ? ['/', 'create', <Create />] : ['/', 'generate', <Generate />]
+  const all = pages.map((page): Page => (page[0] === '/models' && level === 'basic' ? ['/models', 'models', <FeatureModels />] : page))
+  const listed = [home, ...all.filter(([, , , from]) => !from || levels.indexOf(level) >= levels.indexOf(from))]
+  return (
+    <>
+      <nav>
+        <div className="brand">TelaDeck</div>
+        <div className="segmented levels" role="group" aria-label={t('level')}>
+          {levels.map((l) => (
+            <button key={l} className={l === level ? 'primary' : ''} aria-pressed={l === level}
+              onClick={() => { setLevel(l); navigate('/') }}>{t(`level_${l}`)}</button>
+          ))}
+        </div>
+        {listed.map(([path, key]) => <NavLink key={path} to={path} end={path === '/'}>{t(key)}</NavLink>)}
+        {langButton}
+      </nav>
+      <main>
+        {!system.telaOK && <p className="error card">{t('telaMissing')} <code>{system.telaPath}</code></p>}
+        <Routes>
+          {[home, ...all].map(([path, , element]) => <Route key={path} path={path} element={element} />)}
+          <Route path="/jobs/:id" element={<JobDetail />} />
+        </Routes>
+      </main>
+    </>
+  )
+}
 
 function Root() {
   const [lang, setLang] = useState<Lang>(initialLang)
@@ -19,6 +52,8 @@ function Root() {
   const [models, setModels] = useState<ModelFile[]>([])
   const [locked, setLocked] = useState(false)
   const [cc, setCC] = useState(0)
+  const [level, setLevel] = useState<Level>(() => levels.find((l) => l === localStorage.getItem('level')) ?? 'basic')
+  useEffect(() => { localStorage.setItem('level', level) }, [level])
   const [token, setToken] = useState('')
   const [error, setError] = useState('')
   const { t, p } = useMemo(() => translate(lang), [lang])
@@ -71,20 +106,9 @@ function Root() {
   if (!boot) return <p className="login">{error || '…'}</p>
 
   return (
-    <Ctx.Provider value={{ lang, t, p, models, refreshModels, cc, ...boot }}>
+    <Ctx.Provider value={{ lang, t, p, models, refreshModels, cc, level, setLevel, ...boot }}>
       <BrowserRouter>
-        <nav>
-          <div className="brand">TelaDeck</div>
-          {pages.map(([path, key]) => <NavLink key={path} to={path} end={path === '/'}>{t(key)}</NavLink>)}
-          {langButton}
-        </nav>
-        <main>
-          {!boot.system.telaOK && <p className="error card">{t('telaMissing')} <code>{boot.system.telaPath}</code></p>}
-          <Routes>
-            {pages.map(([path, , element]) => <Route key={path} path={path} element={element} />)}
-            <Route path="/jobs/:id" element={<JobDetail />} />
-          </Routes>
-        </main>
+        <Shell langButton={langButton} />
       </BrowserRouter>
     </Ctx.Provider>
   )

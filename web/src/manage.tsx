@@ -1,4 +1,5 @@
 // Pages that inspect and manage: jobs, models, system, API service.
+import { AssistSettings } from './assist'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { useEffect, useRef, useState } from 'react'
@@ -44,7 +45,7 @@ const decode = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0
 
 export function JobDetail() {
   const { id = '' } = useParams()
-  const { t, lang, refreshModels } = useApp()
+  const { t, lang, refreshModels, level } = useApp()
   const navigate = useNavigate()
   const [job, setJob] = useState<Job>()
   const [missing, setMissing] = useState('')
@@ -100,12 +101,12 @@ export function JobDetail() {
               {job.started && ` · ${Math.max(0, (job.finished ?? Math.floor(Date.now() / 1000)) - job.started)}s`}
             </span>
             {!done && <button onClick={() => api(`/api/jobs/${id}/cancel`, 'POST')}>{t('cancel')}</button>}
-            <button onClick={reuse}>{t('reuse')}</button>
+            {level !== 'basic' && <button onClick={reuse}>{t('reuse')}</button>}
             {job.status !== 'running' && <button onClick={remove}>{t('delete')}</button>}
           </div>
           {job.status === 'running' && <progress max="100" value={job.progress} />}
           {job.error && <pre className="error">{job.error}</pre>}
-          {job.command && <pre className="command">{job.command.join(' ')}</pre>}
+          {job.command && level === 'expert' && <pre className="command">{job.command.join(' ')}</pre>}
           {job.executor === 'resident' && <p className="muted">{t('residentNote')}</p>}
         </div>
       )}
@@ -205,36 +206,53 @@ function useSettings() {
 }
 
 export function SystemPage() {
-  const { t, p, lang, system, schema } = useApp()
+  const { t, p, lang, system, schema, level } = useApp()
   const [device, setDevice] = useState('0')
   const { data, error, reload } = useApi<unknown>(`/api/doctor?device=${encodeURIComponent(device)}`)
   const { settings, setSettings, save, message } = useSettings()
+  const gpu = (data as { gpu?: { name?: string; vram_total_mb?: number } } | undefined)?.gpu
   return (
     <>
       <h1>{t('system')}</h1>
-      <div className="card">
-        <div className="row"><strong className="grow">{t('doctor')}</strong>
-          <input type="number" min="0" value={device} onChange={(e) => setDevice(e.target.value)} style={{ width: 70 }} />
-          <button onClick={reload}>{t('rerun')}</button></div>
-        {error ? <p className="error">{errorText(error, lang)}</p> : <pre>{data ? JSON.stringify(data, null, 2) : '…'}</pre>}
-      </div>
-      <div className="card">
-        <strong>{t('env')}</strong>
-        <div className="grid">
-          {settings && schema.env.map((e) => (
-            <label className="field" key={e.k}>{p(e.l)} <code>{e.k}</code>
-              <input type={e.k === 'HF_TOKEN' ? 'password' : 'text'} value={settings.env[e.k] ?? ''} onChange={(ev) => setSettings({ ...settings, env: { ...settings.env, [e.k]: ev.target.value } })} />
-            </label>
-          ))}
+      {level !== 'expert' && (
+        <div className="card">
+          <strong>{t('gpu')}</strong>
+          {error ? <p className="error">{errorText(error, lang)}</p>
+            : <p>{gpu ? [gpu.name, gpu.vram_total_mb && `${(gpu.vram_total_mb / 1024).toFixed(0)} GB`].filter(Boolean).join(' · ') : '…'}</p>}
         </div>
-        <div className="row"><button className="primary" onClick={save}>{t('save')}</button><span>{message}</span></div>
-      </div>
-      <div className="card">
-        <strong>{t('about')}</strong>
-        <p>TelaDeck {system.teladeck} · {system.tela || 'tela ?'} · schema tela {schema.telaVersion}</p>
-        <p className="muted">{system.telaPath} · {system.dataDir}</p>
-        <p className="muted">{t('license')}</p>
-      </div>
+      )}
+      {level === 'expert' && (
+        <>
+          <div className="card">
+            <div className="row"><strong className="grow">{t('doctor')}</strong>
+              <input type="number" min="0" value={device} onChange={(e) => setDevice(e.target.value)} style={{ width: 70 }} />
+              <button onClick={reload}>{t('rerun')}</button></div>
+            {error ? <p className="error">{errorText(error, lang)}</p> : <pre>{data ? JSON.stringify(data, null, 2) : '…'}</pre>}
+          </div>
+        </>
+      )}
+      <AssistSettings />
+      {level === 'expert' && (
+        <>
+          <div className="card">
+            <strong>{t('env')}</strong>
+            <div className="grid">
+              {settings && schema.env.map((e) => (
+                <label className="field" key={e.k}>{p(e.l)} <code>{e.k}</code>
+                  <input type={e.k === 'HF_TOKEN' ? 'password' : 'text'} value={settings.env[e.k] ?? ''} onChange={(ev) => setSettings({ ...settings, env: { ...settings.env, [e.k]: ev.target.value } })} />
+                </label>
+              ))}
+            </div>
+            <div className="row"><button className="primary" onClick={save}>{t('save')}</button><span>{message}</span></div>
+          </div>
+          <div className="card">
+            <strong>{t('about')}</strong>
+            <p>TelaDeck {system.teladeck} · {system.tela || 'tela ?'} · schema tela {schema.telaVersion}</p>
+            <p className="muted">{system.telaPath} · {system.dataDir}</p>
+            <p className="muted">{t('license')}</p>
+          </div>
+        </>
+      )}
     </>
   )
 }

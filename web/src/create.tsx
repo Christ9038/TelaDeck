@@ -1,43 +1,10 @@
 // Pages that submit work: generate, inpaint, storyboard, batch, refmod, quantize.
+import { PromptAssistant } from './assist'
 import { useRef } from 'react'
 import { List, MaskEditor, PathInput } from './fields'
 import { emptyForm, JobForm, type FormState } from './form'
 import { api, baseName, bytes, useApi, useApp, useDraft, type ModelFile, type Values } from './lib'
-import type { Key } from './i18n'
-
-const common = { 'quant': ['dit=w4a8', 'vae-video-dec=int8'] }
-const pika = ['pika_h3_flex_ref2va_v1_bf16.safetensors:1.0:branch']
-const lightx = {
-  checkpoint: 'minimax_h3_fl2va_pruned_int8_convrot.safetensors', quant: ['dit=int8', 'vae-video-dec=int8'],
-  lora: ['minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors:1.0'], sampler: 'euler', cfg: '1.0', shift: '6/3',
-  knots: '1.0,0.976744,0.947368,0.909091,0.857143,0.782609,0.666667,0.461538,0.0', audio: 'generate',
-}
-
-const int8For: Record<string, string> = {
-  'minimax-h3-ref2va-int4.safetensors': 'minimax_h3_ref2va_pruned_int8_convrot.safetensors',
-  'minimax-h3-image-int4.safetensors': 'minimax_h3_image_pruned_int8_convrot.safetensors',
-  'viggle-remake-swap-int4.safetensors': 'viggle_remake_swap_pruned_int8_convrot.safetensors',
-}
-
-// Taken from the CLI recipes in tela's docs/cli.md.
-const recipes: [Key, Values][] = [
-  ['ref2va', { ...common, checkpoint: 'minimax-h3-ref2va-int4.safetensors', lora: pika, spark: 'on', ref: [''] }],
-  ['t2v', { ...lightx, size: '1280x704', frames: '73' }],
-  ['fl2va', { ...lightx, frames: '124', 'first-frame': '', 'last-frame': '' }],
-  ['t2i', { checkpoint: 'minimax-h3-ref2va-int4.safetensors', quant: ['dit=w4a8'], lora: pika, format: 'png', size: '1216x1664', seed: '-1' }],
-  ['hiRes', { checkpoint: 'minimax-h3-image-int4.safetensors', quant: ['dit=w4a8'], lora: ['none'], 'image-vae': 'auto', format: 'png', size: '3552x4736', seed: '-1' }],
-  ['remake', { preset: 'viggle-remake', checkpoint: 'viggle-remake-swap-int4.safetensors', quant: ['dit=w4a8'], size: '0.57mp', ref: ['', ''] }],
-]
-
-/** Swaps a recipe's INT4 checkpoint for the INT8 one when only that is installed. */
-function fit(values: Values, installed: string[]): Values {
-  const want = values.checkpoint as string
-  const alt = int8For[want]
-  if (!alt || installed.includes(want) || !installed.includes(alt)) return values
-  const lora = (values.lora as string[] | undefined)?.map((l) => l.replace(/:branch$/, ''))
-  const quant = (values.quant as string[]).map((q) => (q.startsWith('dit=') ? 'dit=int8' : q))
-  return { ...values, checkpoint: alt, quant, ...(lora && { lora }) }
-}
+import { fit, recipes } from './presets'
 
 export function Generate() {
   const { t, models } = useApp()
@@ -101,6 +68,14 @@ function ShotCard({ shot, index, onChange, onRemove }: { shot: Shot; index: numb
     <div className="card">
       <div className="row"><strong className="grow">{t('shot')} {index + 1}</strong><button type="button" className="x" onClick={onRemove}>×</button></div>
       <label className="field">{t('prompt')}<textarea rows={3} value={shot.prompt ?? ''} onChange={(e) => onChange({ ...shot, prompt: e.target.value })} /></label>
+      <PromptAssistant
+        inputs={{
+          refs: asList(shot.ref), refmods: asList(shot.refmod), seconds: shot.seconds ?? (shot.frames ? shot.frames / 24 : undefined),
+          firstFrame: shot.first_frame === 'prev' || shot.first_frame === 'none' ? '' : shot.first_frame,
+          lastFrame: shot.last_frame === 'prev' || shot.last_frame === 'none' ? '' : shot.last_frame,
+        }}
+        onUse={(text) => onChange({ ...shot, prompt: text })}
+      />
       <label className="field">{t('negative')}<input value={shot.prompt_neg ?? ''} onChange={(e) => set({ prompt_neg: e.target.value })} /></label>
       <div className="grid">
         {num('seconds')}{num('frames')}{num('seed')}{num('cfg')}

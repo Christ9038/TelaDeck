@@ -18,6 +18,9 @@ gpu-limit
 height
 hessians
 image-vae
+video-vae
+video-vae-decode
+audio-vae
 keyframe-until
 knots
 last-frame

@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState } from 'rea
 import { dict, type Key, type Lang, type Pair } from './i18n'
 
 export type Field = {
+  adv?: boolean // shown at the advanced level
   k: string; g: string; t: string; o?: string[]; d?: string; dir?: string; accept?: string
   repeat?: boolean; min?: number; max?: number; l: Pair; h?: Pair
 }
@@ -9,6 +10,9 @@ export type Schema = {
   telaVersion: string; groups: Record<string, Pair>; quantParts: Record<string, string[]>
   render: Field[]; refmod: Field[]; quantize: Field[]; env: { k: string; l: Pair }[]
 }
+/** How much of the UI is shown; it never limits the API. */
+export const levels = ['basic', 'advanced', 'expert'] as const
+export type Level = (typeof levels)[number]
 export type Values = Record<string, string | string[]>
 export type Job = {
   id: string; status: string; executor?: string; progress: number; step: number; steps: number
@@ -26,6 +30,7 @@ export type App = {
   lang: Lang; t: (k: Key) => string; p: (pair: Pair) => string
   schema: Schema; models: ModelFile[]; refreshModels: () => void; system: System
   cc: number // GPU compute capability from tela doctor; 0 when unknown
+  level: Level; setLevel: (l: Level) => void
 }
 /** tela's documented per-architecture limits on --quant. */
 export function quantSupported(cc: number, part: string, type: string) {

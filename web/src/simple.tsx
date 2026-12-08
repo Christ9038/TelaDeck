@@ -1,0 +1,314 @@
+// The beginner level: pick a feature, give it words and pictures, generate.
+import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { PromptAssistant } from './assist'
+import { PathInput } from './fields'
+import { emptyForm, toRequest } from './form'
+import { api, baseName, bytes, errorText, fileURL, kindOf, setDraft, useApi, useApp, useDraft, type Job, type ModelFile, type Values } from './lib'
+import { defaultSteps, features, framesFor, imageSize, imageSizes, isLargeImage, lengths, nearestRatio, qualities, ratios, remakeSize, resolve, stepChoices, videoSize, type Feature, type ImageSize, type Quality } from './presets'
+
+type CatalogItem = { id: string; file: string; ms?: string; size: number; state: string; done: number; total: number; error?: string }
+
+/** Installed models, the download list and the chosen source. */
+function useModels() {
+  const { refreshModels } = useApp()
+  const { data, reload } = useApi<{ installed: ModelFile[]; catalog: CatalogItem[] }>('/api/models', 2000)
+  const [source, setSource] = useState(() => localStorage.getItem('source') ?? 'huggingface')
+  useEffect(() => { localStorage.setItem('source', source) }, [source])
+  const count = data?.installed.length ?? 0
+  useEffect(() => { refreshModels() }, [count, refreshModels])
+  return { data, reload, source, setSource, installed: data?.installed.map((m) => m.name) ?? [] }
+}
+
+const busyStates = ['queued', 'downloading', 'verifying']
+
+/** What a feature still needs, with one button that fetches all of it. */
+function Missing({ feature, models, large }: { feature: Feature; models: ReturnType<typeof useModels>; large?: boolean }) {
+  const { t, lang } = useApp()
+  const { data, source, setSource, installed, reload } = models
+  if (!data) return null
+  const { missing } = resolve(feature, installed, source, large)
+  if (!missing.length) return null
+  const items = data.catalog.filter((c) => missing.includes(baseName(c.file)))
+  const busy = items.filter((c) => busyStates.includes(c.state))
+  const total = items.reduce((n, c) => n + c.size, 0)
+  const done = items.reduce((n, c) => n + (c.state === 'verifying' ? c.size : c.done), 0)
+  const unavailable = source === 'modelscope' && items.some((c) => !c.ms)
+  const download = async () => {
+    try {
+      for (const c of items) if (!busyStates.includes(c.state)) await api('/api/models/download', 'POST', { id: c.id, source })
+    } catch (e) {
+      alert(errorText(e, lang))
+    }
+    reload()
+  }
+  return (
+    <div className="item">
+      <p>{t('needDownload')} {bytes(total)} · {items.length}</p>
+      {busy.length > 0 ? (
+        <>
+          <progress max={total || 1} value={done} />
+          <div className="row"><small className="grow">{bytes(done)} / {bytes(total)}</small>
+            <button type="button" onClick={async () => { for (const c of busy) await api('/api/models/download', 'POST', { id: c.id, source, cancel: true }); reload() }}>{t('cancel')}</button></div>
+        </>
+      ) : (
+        <div className="row wrap">
+          <select style={{ width: 'auto' }} value={source} onChange={(e) => setSource(e.target.value)}>
+            <option value="huggingface">Hugging Face</option><option value="modelscope">ModelScope</option>
+          </select>
+          <button type="button" className="primary" disabled={unavailable} onClick={download}>{t('downloadAll')}</button>
+          {unavailable && <small>{t('notOnMS')}</small>}
+        </div>
+      )}
+      {items.map((c) => c.error && <div className="error" key={c.id}>{baseName(c.file)}: {c.error}</div>)}
+      <small>{t('licenseNote')}</small>
+    </div>
+  )
+}
+
+/** The beginner model page: one row per feature. */
+export function FeatureModels() {
+  const { t } = useApp()
+  const models = useModels()
+  return (
+    <>
+      <h1>{t('models')}</h1>
+      {features.map(({ id, icon }) => (
+        <div className="card" key={id}>
+          <div className="row"><strong className="grow">{icon} {t(id)}</strong>
+            {models.data && !resolve(id, models.installed, models.source).missing.length && <span className="status installed">{t('usable')}</span>}</div>
+          <Missing feature={id} models={models} />
+        </div>
+      ))}
+    </>
+  )
+}
+
+type State = {
+  feature: Feature; prompt: string; first: string; last: string; refs: string[]; video: string; character: string
+  ratio: string; quality: Quality | 'custom'; image: ImageSize | 'custom'; width: string; height: string
+  seconds: string; sound: 'auto' | 'none' | 'file'; audio: string; fixed: boolean; seed: string; steps: string // '' keeps the feature's own
+}
+const initial: State = {
+  feature: 't2v', prompt: '', first: '', last: '', refs: [''], video: '', character: '',
+  ratio: '16:9', quality: '768p', image: '2MP', width: '1344', height: '768',
+  seconds: '5', sound: 'auto', audio: '', fixed: false, seed: '42', steps: '',
+}
+
+const avatarPrompt = 'The person looks at the camera and speaks, lips moving in sync with the speech, with natural facial expressions and slight head movements. The camera stays still.'
+const swapPrompt = 'The person in <Video 1> is replaced by the character in <Picture 1>, keeping the original motion, camera and background.'
+
+function Asset({ label, accept, value, onChange, onShape, onDuration }: {
+  label: string; accept: string; value: string; onChange: (v: string) => void; onShape?: (w: number, h: number) => void; onDuration?: (seconds: number) => void
+}) {
+  return (
+    <div className="field">
+      <span>{label}</span>
+      <PathInput value={value} accept={accept} onChange={onChange} />
+      {kindOf(value) === 'image' && <img className="preview" src={fileURL(value)} alt="" onLoad={(e) => onShape?.(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)} />}
+      {kindOf(value) === 'audio' && <audio src={fileURL(value)} controls preload="metadata" onLoadedMetadata={(e) => onDuration?.(e.currentTarget.duration)} />}
+      {kindOf(value) === 'video' && <video className="preview" src={fileURL(value)} controls preload="metadata" onLoadedMetadata={(e) => onDuration?.(e.currentTarget.duration)} />}
+    </div>
+  )
+}
+
+function Choices<T extends string | number>({ label, options, value, onChange, name }: {
+  label: string; options: readonly T[]; value: T; onChange: (v: T) => void; name?: (v: T) => string
+}) {
+  return (
+    <div className="field">
+      <span>{label}</span>
+      <div className="segmented">
+        {options.map((o) => <button type="button" key={o} className={o === value ? 'primary' : ''} aria-pressed={o === value} onClick={() => onChange(o)}>{name ? name(o) : o}</button>)}
+      </div>
+    </div>
+  )
+}
+
+/** The prompt format each video feature calls for. */
+const promptModes: Record<Feature, string> = { t2v: 't2va', i2v: 'i2va', fl2va: 'fl2va', ref2va: 'ref2va', remake: 'ref2va', t2i: '', avatar: '' }
+
+export function Create() {
+  const { t, lang, setLevel } = useApp()
+  const navigate = useNavigate()
+  const models = useModels()
+  const [s, setState] = useDraft<State>('simple', initial)
+  const set = (patch: Partial<State>) => setState((old) => ({ ...old, ...patch }))
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [videoSeconds, setVideoSeconds] = useState(0)
+  const [audioSeconds, setAudioSeconds] = useState(0)
+  const f = s.feature
+  const still = f === 't2i'
+  const custom = f !== 'remake' && (still ? s.image : s.quality) === 'custom'
+  const size = custom ? `${s.width}x${s.height}`
+    : f === 'remake' ? remakeSize(s.quality === 'custom' ? '768p' : s.quality)
+      : still ? imageSize(s.ratio, s.image as ImageSize) : videoSize(s.ratio, s.quality as Quality)
+  const [width, height] = size.split('x').map(Number)
+  const large = still && isLargeImage(width, height)
+  const avatar = f === 'avatar'
+  // A talking head lasts as long as its speech.
+  const speech = Number.isFinite(audioSeconds) ? audioSeconds : 0
+  const frames = framesFor(avatar ? speech : Number(s.seconds) || 0)
+  const steps = s.steps || String(defaultSteps(f))
+  const { values: preset, missing } = resolve(f, models.installed, models.source, large)
+  const badSize = custom && !(width > 0 && height > 0 && width % 32 === 0 && height % 32 === 0)
+
+  const refs = f === 'ref2va' ? s.refs.filter(Boolean) : f === 'remake' ? [s.video, s.character].filter(Boolean) : []
+  const first = f === 'i2v' || f === 'fl2va' || avatar ? s.first : ''
+  const last = f === 'fl2va' ? s.last : ''
+  const needAssets =
+    f === 'i2v' && !first ? t('needFirst') : f === 'fl2va' && !(first && last) ? t('needBoth')
+      : f === 'ref2va' && !refs.length ? t('needRef') : f === 'remake' && !(s.video && s.character) ? t('needSwap')
+        : avatar && !(first && s.audio) ? t('needAvatar') : ''
+  const need =
+    needAssets ? needAssets
+        : f !== 'remake' && !avatar && !s.prompt.trim() ? t('needPrompt') : badSize ? t('needSize')
+          : avatar ? (speech ? '' : t('readingAudio'))
+            : !still && f !== 'remake' && !(Number(s.seconds) > 0) ? t('needSeconds') : s.sound === 'file' && !still && !s.audio ? t('needAudio') : ''
+
+  const values = (): Values => {
+    // A step count of one's own replaces the preset's fixed schedule.
+    const { knots, ...rest } = preset
+    const own = steps !== String(defaultSteps(f))
+    return {
+    ...(own ? { ...rest, steps } : preset),
+    // tela always needs a prompt; a swap has an obvious one.
+    prompt: s.prompt.trim() || (f === 'remake' ? swapPrompt : avatar ? avatarPrompt : ''),
+    size,
+    seed: s.fixed ? s.seed : '-1',
+    ...(!still && f !== 'remake' && { frames: String(frames) }),
+    ...(!still && !avatar && s.sound === 'none' && { audio: 'none' }),
+    ...(!still && (avatar || s.sound === 'file') && { audio: s.audio }),
+    ...(first && { 'first-frame': first }),
+    ...(last && { 'last-frame': last }),
+    ...(refs.length && { ref: refs }),
+    }
+  }
+  const submit = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      const job = await api<Job>('/api/jobs', 'POST', toRequest('render', { values: values(), extra: '' }))
+      navigate(`/jobs/${job.id}`)
+    } catch (e) {
+      setError(errorText(e, lang))
+    }
+    setBusy(false)
+  }
+  const openAdvanced = () => {
+    setDraft('generate', { ...emptyForm, values: values() })
+    setLevel('advanced')
+  }
+  const shape = (w: number, h: number) => set({ ratio: nearestRatio(w, h) })
+
+  return (
+    <>
+      <h1>{t('create')}</h1>
+      <div className="features">
+        {features.map(({ id, icon }) => (
+          <button type="button" key={id} className={id === f ? 'feature on' : 'feature'} aria-pressed={id === f} onClick={() => set(id === f ? {} : { feature: id, steps: '' })}>
+            <span className="icon">{icon}</span><strong>{t(id)}</strong><small>{t(`${id}Help`)}</small>
+          </button>
+        ))}
+      </div>
+      <div className="card">
+        <Missing feature={f} models={models} large={large} />
+        {f === 'i2v' && <Asset label={t('firstImage')} accept="image" value={s.first} onChange={(first) => set({ first })} onShape={shape} />}
+        {f === 'fl2va' && (
+          <div className="grid">
+            <Asset label={t('firstImage')} accept="image" value={s.first} onChange={(first) => set({ first })} onShape={shape} />
+            <Asset label={t('lastImage')} accept="image" value={s.last} onChange={(last) => set({ last })} />
+          </div>
+        )}
+        {f === 'ref2va' && (
+          <>
+            <div className="grid">
+              {s.refs.map((r, i) => (
+                <Asset key={i} label={`<Picture ${i + 1}>`} accept="image" value={r} onChange={(v) => setState((old) => ({ ...old, refs: old.refs.map((x, j) => (i === j ? v : x)) }))} />
+              ))}
+            </div>
+            <div className="row">
+              {s.refs.length < 4 && <button type="button" onClick={() => set({ refs: [...s.refs, ''] })}>+ {t('add')}</button>}
+              {s.refs.length > 1 && <button type="button" onClick={() => set({ refs: s.refs.slice(0, -1) })}>{t('remove')}</button>}
+            </div>
+          </>
+        )}
+        {avatar && (
+          <div className="grid">
+            <Asset label={t('portrait')} accept="image" value={s.first} onChange={(first) => set({ first })} onShape={shape} />
+            <Asset label={t('speech')} accept="audio,video" value={s.audio} onDuration={setAudioSeconds} onChange={(audio) => { setAudioSeconds(0); set({ audio }) }} />
+          </div>
+        )}
+        {f === 'remake' && (
+          <div className="grid">
+            <Asset label={t('sourceVideo')} accept="video" value={s.video} onDuration={setVideoSeconds} onChange={(video) => { setVideoSeconds(0); set({ video }) }} />
+            <Asset label={t('character')} accept="image" value={s.character} onChange={(character) => set({ character })} />
+          </div>
+        )}
+        <label className="field">{t(avatar ? 'actingPrompt' : 'prompt')}
+          <textarea rows={avatar ? 3 : 6} placeholder={f === 'remake' || avatar ? t('optional') : t('ideaHint')} value={s.prompt} onChange={(e) => set({ prompt: e.target.value })} />
+        </label>
+        {!still && !avatar && (
+          <PromptAssistant key={f} simple={{ mode: promptModes[f], idea: s.prompt }} blocked={needAssets}
+            inputs={{ refs, firstFrame: first, lastFrame: last, seconds: f === 'remake' ? videoSeconds || undefined : frames / 24 }} onUse={(prompt) => set({ prompt })} />
+        )}
+        {f !== 'remake' && !custom && <Choices label={t('ratio')} options={ratios} value={s.ratio} onChange={(ratio) => set({ ratio })} />}
+        {still ? (
+          <Choices label={t('quality')} options={[...imageSizes, 'custom' as const]} value={s.image} onChange={(image) => set({ image })}
+            name={(q) => (q === 'custom' ? t('custom') : `${q} · ${imageSize(s.ratio, q).replace('x', '×')}`)} />
+        ) : (
+          <Choices label={t('quality')} options={f === 'remake' ? qualities : [...qualities, 'custom' as const]} value={s.quality} onChange={(quality) => set({ quality })}
+            name={(q) => (q === 'custom' ? t('custom') : `${q}${q === '768p' ? ` ${t('native')}` : ''}${f === 'remake' ? '' : ` · ${videoSize(s.ratio, q).replace('x', '×')}`}`)} />
+        )}
+        {custom && (
+          <div className="row">
+            <input type="number" step="32" min="32" aria-label={t('width')} style={{ width: 110 }} value={s.width} onChange={(e) => set({ width: e.target.value })} />×
+            <input type="number" step="32" min="32" aria-label={t('height')} style={{ width: 110 }} value={s.height} onChange={(e) => set({ height: e.target.value })} />
+            <small>{t('multiple32')}</small>
+          </div>
+        )}
+        {!still && width > 1344 * 1.05 && height > 768 * 1.05 || (!still && f === 'remake' && ['1080p', '1440p', '2160p'].includes(s.quality)) ? <small>{t('aboveNative')}</small> : null}
+        {avatar && speech > 0 && (
+          <p className="muted">{t('speechLength')} {speech.toFixed(1)} s → {frames} {t('frames')} · {(frames / 24).toFixed(1)} s{frames > 362 && ` · ${t('slowNote')}`}</p>
+        )}
+        {!still && !avatar && f !== 'remake' && (
+          <>
+            <Choices label={t('duration')} options={lengths.map(String)} value={s.seconds} onChange={(seconds) => set({ seconds })} name={(n) => `${n} s`} />
+            <div className="row">
+              <span>{t('customSeconds')}</span>
+              <input type="number" min="1" step="any" style={{ width: 110 }} value={s.seconds} onChange={(e) => set({ seconds: e.target.value })} />
+              <small>{frames} {t('frames')} · {(frames / 24).toFixed(1)} s · 24 fps</small>
+            </div>
+            {frames > 362 && <small>{t('longNote')}</small>}
+          </>
+        )}
+        {f === 'remake' && <p className="muted">{t('remakeLength')}</p>}
+        {!still && !avatar && (
+          <>
+            <Choices label={t('sound')} options={['auto', 'none', 'file'] as const} value={s.sound} onChange={(sound) => set({ sound })}
+              name={(v) => t(v === 'auto' ? (f === 'remake' ? 'soundOriginal' : 'soundAuto') : v === 'none' ? 'soundNone' : 'soundFile')} />
+            {s.sound === 'file' && <Asset label={t('soundFile')} accept="audio,video" value={s.audio} onChange={(audio) => set({ audio })} />}
+          </>
+        )}
+        <Choices label={t('steps')} options={stepChoices.map(String)} value={steps} onChange={(steps) => set({ steps })}
+          name={(n) => (n === String(defaultSteps(f)) ? `${n} ${t('recommended')}` : n)} />
+        <div className="row">
+          <span>{t('customSteps')}</span>
+          <input type="number" min="1" step="1" style={{ width: 110 }} value={s.steps} placeholder={String(defaultSteps(f))} onChange={(e) => set({ steps: e.target.value })} />
+          <small>{t('stepsNote')}</small>
+        </div>
+        <div className="row">
+          <label className="check"><input type="checkbox" checked={s.fixed} onChange={(e) => set({ fixed: e.target.checked })} />{t('fixSeed')}</label>
+          {s.fixed && <input type="number" min="0" style={{ width: 140 }} value={s.seed} onChange={(e) => set({ seed: e.target.value })} />}
+        </div>
+      </div>
+      {error && <p className="error">{error}</p>}
+      <div className="actions">
+        <button type="button" className="primary" disabled={busy || !!need || missing.length > 0} onClick={submit}>{t('go')}</button>
+        <button type="button" onClick={openAdvanced}>{t('openAdvanced')}</button>
+        <small>{missing.length ? t('needModels') : need}</small>
+      </div>
+    </>
+  )
+}

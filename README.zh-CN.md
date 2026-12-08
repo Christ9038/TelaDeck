@@ -7,6 +7,7 @@
 ## 功能
 
 - **生成**：文生图/视频、参考生视频、首尾帧、角色替换，tela 的参数按分组开放，另有"额外参数"透传
+- **提示词助手**：用你自己配置的大模型，把几句描述写成 MiniMax H3 格式的提示词
 - **局部重绘**：浏览器里涂遮罩，支持 FaceFix
 - **分镜**与**批量**：`--shots`、`--guides`
 - **RefMod** 制作与管理、**模型量化**
@@ -14,6 +15,14 @@
 - **模型**：查看已安装模型，从 Hugging Face 或 ModelScope 断点续传下载，按 SHA-256 校验
 - **系统**：`tela doctor`、tela 环境变量
 - **API**：兼容 `tela serve` 的接口，另有 `/api/*`；可选常驻模式让模型保持加载
+
+## 界面层级
+
+侧栏顶部的开关决定显示多少内容，按浏览器记住，默认"入门"。它只改变界面，不限制 API。
+
+- **入门**：七个功能（文生视频、图生视频、首尾帧、参考生视频、文生图、角色替换、数字人口播）。只需填提示词、素材、画面比例、清晰度、时长和步数（默认用推荐值）；数字人口播上传人物图片和音频即可，时长跟随音频；缺模型可一键下载。
+- **进阶**：生成表单开放模型、LoRA、VAE、参考素材、尺寸和采样，另有局部重绘、分镜、批量、RefMod。
+- **专家**：全部选项、模型量化、环境变量、`tela doctor` 和 API 服务。
 
 ## 部署
 
@@ -64,6 +73,15 @@ WantedBy=default.target
 - 参数依据 tela 0.5.16。tela 0.5.14 起，常驻模式的预设、量化、显存/GPU 上限、图像 VAE、DWD 适配器只能写在启动参数里；任务要求其他值时改走命令行。tela 新增的参数可先用"额外参数"传入。
 - 不包含：ComfyUI 节点、tela 仓库里的开发脚本、Windows 版。
 - tela 使用 BSL 1.1 许可，模型权重另有各自的许可。
+
+## 提示词助手
+
+在系统页下载 skill 并添加大模型（OpenAI 兼容的 `/chat/completions` 或 Anthropic Messages 接口），之后在视频提示词旁点"AI 写提示词"。
+
+- 依据 MiniMax 官方的 [`h3-prompt-writing`](https://github.com/MiniMax-AI/MiniMax-H3/tree/main/skills/h3-prompt-writing) skill，固定版本并校验 SHA-256。TelaDeck 不附带原文，由你按 [MiniMax H3 社区许可](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE)下载；该许可的授权地区不含美国、欧盟、英国和韩国。访问不了 GitHub 时可设置 `H3_SKILL_ENDPOINT`，或手动导入三个文件。
+- 你的描述会发送给所配置的大模型；开启"模型支持看图"时，参考图、首尾帧和每个参考视频的 4 帧画面也会发送。音频不发送。
+- API Key 保存在 `<数据目录>/llm.json`，任何接口都不返回。但没开 `--auth` 时，能访问端口的人可以通过助手使用它。
+- 只支持视频；官方 skill 不涉及静态图。
 
 ## 下载渠道
 
