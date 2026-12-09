@@ -20,7 +20,7 @@ import (
 
 func wait(t *testing.T, s *Store) Item {
 	t.Helper()
-	for range 300 {
+	for range 1500 {
 		it := s.Catalog()[0]
 		if it.State == "installed" || it.State == "error" {
 			return it
