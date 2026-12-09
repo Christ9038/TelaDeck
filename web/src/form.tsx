@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { PromptAssistant } from './assist'
 import { FieldInput } from './fields'
-import { api, errorText, useApp, useDraft, type Job, type Values } from './lib'
+import { api, errorText, kindOf, useApp, useDraft, type Job, type Values } from './lib'
 import { applySchedule } from './schedule'
 
 export type FormState = { values: Values; extra: string }
@@ -86,7 +86,7 @@ export function JobForm({ type, state, setState, hide = [], open = ['basic'], be
             <summary>{p(schema.groups[g])}{used > 0 && <span className="badge">{used}</span>}</summary>
             <div className="grid">
               {inGroup.map((f) => (
-                <FieldInput key={f.k} field={f} value={state.values[f.k]} onChange={(v) => setState({ ...state, values: { ...state.values, [f.k]: v } })} />
+                <FieldInput key={f.k} field={f} value={state.values[f.k]} voiceRef={f.k === 'audio' && (Array.isArray(state.values.ref) ? state.values.ref : []).some((r) => kindOf(r.split(':')[0]) === 'audio')} onChange={(v) => setState({ ...state, values: { ...state.values, [f.k]: v } })} />
               ))}
             </div>
             {g === 'basic' && inGroup.some((f) => f.k === 'prompt') && assist}

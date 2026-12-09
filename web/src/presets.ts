@@ -27,6 +27,8 @@ export const recipes: [Key, Values][] = [
   ['t2i', { ...stillImage, size: '1216x1664', seed: '-1' }],
   ['hiRes', { checkpoint: 'minimax-h3-image-int4.safetensors', quant: ['dit=w4a8'], lora: ['none'], 'image-vae': 'auto', format: 'png', size: '3552x4736', seed: '-1' }],
   ['remake', { ...swap, size: '0.57mp', ref: ['', ''] }],
+  // FastH3 Omni sets euler and cfg 1.0 itself; the audio comes from the model's own head.
+  ['omni', { checkpoint: 'fasth3_omniref_8step_pruned_int8_convrot.safetensors', quant: ['dit=int8', 'vae-video-dec=int8'], spark: 'on', ref: [''], size: '736x1312', frames: '73', steps: '8', shift: '6/3', audio: 'generate' }],
 ]
 
 const toInt8 = (values: Values): Values => {

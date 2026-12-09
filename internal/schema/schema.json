@@ -30,6 +30,7 @@
     {"k":"models","g":"model","t":"path","l":["Models root","模型根目录"],"h":["Use only this directory (no ComfyUI fallback).","只使用该目录（不回退到 ComfyUI）。"]},
     {"k":"checkpoint","adv":true,"g":"model","t":"model","dir":"diffusion_models","l":["Checkpoint (DiT)","主模型 (DiT)"],"h":["Defaults to the preset's checkpoint.","默认使用预设里的模型。"]},
     {"k":"text-encoder","adv":true,"g":"model","t":"model","dir":"text_encoders","l":["Text encoder","文本编码器"],"h":["Auto-selected when empty.","留空时自动选择。"]},
+    {"k":"plato-key","g":"model","t":"file","accept":"safetensors","l":["Plato key","Plato Key 文件"],"h":["A Plato key projection (.safetensors) for the text encoder; leave empty unless you have one.","文本编码器的 Plato Key 投影文件（.safetensors）；没有就留空。"]},
     {"k":"lora","adv":true,"g":"model","t":"lora","repeat":true,"l":["LoRA","LoRA"],"h":["file[:strength[:fold|branch|ref]]. Add \"none\" first to clear preset LoRAs.","文件[:强度[:fold|branch|ref]]。先添加 none 可清除预设自带的 LoRA。"]},
     {"k":"video-vae","adv":true,"g":"model","t":"model","dir":"vae","l":["Video VAE","视频 VAE"],"h":["Auto-selected when empty.","留空时自动选择。"]},
     {"k":"video-vae-decode","adv":true,"g":"model","t":"model","dir":"vae","l":["Video VAE for decoding","解码用视频 VAE"]},
@@ -62,9 +63,9 @@
     {"k":"shift","g":"sampling","t":"string","d":"12/3","l":["Shift (video/audio)","Shift（视频/音频）"]},
     {"k":"knots","g":"sampling","t":"string","l":["Sigma knots","Sigma 节点"],"h":["Comma-separated ladder ending in 0.0.","逗号分隔，以 0.0 结尾。"]},
 
-    {"k":"audio","adv":true,"g":"audio","t":"audio","o":["forced","generate","none"],"accept":"audio,video","l":["Audio","音频模式"],"h":["forced keeps the single input soundtrack; or pick an audio file.","forced 保留单一输入音轨；也可指定音频文件。"]},
+    {"k":"audio","adv":true,"g":"audio","t":"audio","o":["forced","generate","none"],"accept":"audio,video","l":["Audio","音频模式"],"h":["forced keeps the single input soundtrack; generate makes new sound and treats audio files in the references as voice references; or pick an audio file as the soundtrack.","forced 保留单一输入音轨；generate 生成新声音，并把参考里的音频文件当声音参考；也可指定音频文件当配音。"]},
 
-    {"k":"canvas","adv":true,"g":"edit","t":"file","accept":"image,video","l":["Canvas","底图/底片"],"h":["Image or video to edit.","要编辑的图片或视频。"]},
+    {"k":"canvas","adv":true,"g":"edit","t":"file","accept":"image,video,safetensors","l":["Canvas","底图/底片"],"h":["Image or video to edit, or an H3 video latent (.safetensors).","要编辑的图片、视频，或 H3 视频潜变量（.safetensors）。"]},
     {"k":"mask","adv":true,"g":"edit","t":"mask","accept":"image,video","l":["Mask","遮罩"],"h":["White = edit, black = keep. Suffixes: :invert :grow=8 :feather=12","白色重绘，黑色保留。后缀：:invert :grow=8 :feather=12"]},
     {"k":"denoise","adv":true,"g":"edit","t":"float","min":0,"max":1,"d":"1.0","l":["Denoise strength","重绘强度"]},
     {"k":"diff-diffusion","g":"edit","t":"enum","o":["auto","on","off"],"d":"auto","l":["Differential diffusion","差分扩散"]},

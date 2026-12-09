@@ -273,6 +273,18 @@ func validateRender(p Params) error {
 }
 
 // MediaKind classifies a path the way tela's --ref does.
+// EntryKind is MediaKind, plus "safetensors" so pickers can offer weight and
+// latent files. It is for listings only: such files are never served inline.
+func EntryKind(path string) string {
+	if k := MediaKind(path); k != "" {
+		return k
+	}
+	if strings.HasSuffix(strings.ToLower(path), ".safetensors") {
+		return "safetensors"
+	}
+	return ""
+}
+
 func MediaKind(path string) string {
 	i := strings.LastIndexByte(path, '.')
 	if i < 0 {

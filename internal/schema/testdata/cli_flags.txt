@@ -61,3 +61,12 @@ window-rope
 preview-scale
 ram-budget
 spill-dir
+concept
+description
+dtype
+format
+hadamard
+in
+plato-key
+preload-codecs
+retention

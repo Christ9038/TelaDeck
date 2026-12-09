@@ -88,7 +88,7 @@ func SaveUpload(c *config.Config, name string, r io.Reader) (Entry, error) {
 		os.Remove(path)
 		return Entry{}, err
 	}
-	return Entry{Name: filepath.Base(path), Path: path, Size: n, Kind: schema.MediaKind(path)}, nil
+	return Entry{Name: filepath.Base(path), Path: path, Size: n, Kind: schema.EntryKind(path)}, nil
 }
 
 // List returns one directory level, directories first, newest files first.
@@ -112,7 +112,7 @@ func List(c *config.Config, dir string) ([]Entry, error) {
 			continue
 		}
 		out = append(out, Entry{Name: it.Name(), Path: path, Dir: st.IsDir(), Size: st.Size(),
-			Mtime: st.ModTime().Unix(), Kind: schema.MediaKind(path)})
+			Mtime: st.ModTime().Unix(), Kind: schema.EntryKind(path)})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Dir != out[j].Dir {

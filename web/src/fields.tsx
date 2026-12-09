@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { Key } from './i18n'
 import { baseName, bytes, errorText, fileURL, kindOf, quantSupported, thumbURL, uploadFiles, useApi, useApp, type Entry, type Field, type Job } from './lib'
 
 /** A picture, or a video that shows its first frame and plays while hovered. */
@@ -167,6 +168,7 @@ function Item({ field, value, onChange }: { field: Field; value: string; onChang
             </>
           )}
           {kind === 'image' && <img className="thumb" src={fileURL(path)} alt="" />}
+          {kind === 'audio' && <audio src={fileURL(path)} controls preload="metadata" />}
         </div>
       </div>
     )
@@ -231,7 +233,36 @@ export function List({ field, values, onChange }: { field: Field; values: string
   )
 }
 
-export function FieldInput({ field, value, onChange }: { field: Field; value: string | string[] | undefined; onChange: (v: string | string[]) => void }) {
+const audioModes = ['', 'generate', 'forced', 'none'] as const
+
+/** Audio handling: a mode word, or an audio file used as the soundtrack. */
+function AudioMode({ value, accept, voiceRef, onChange }: { value: string; accept?: string; voiceRef: boolean; onChange: (v: string) => void }) {
+  const { t } = useApp()
+  const [file, setFile] = useState(false)
+  const isMode = (audioModes as readonly string[]).includes(value)
+  const shown = !isMode || file ? 'file' : value
+  const labels: Record<string, Key> = { '': 'audioDefault', generate: 'audioGenerate', forced: 'audioForced', none: 'audioNone', file: 'audioFile' }
+  return (
+    <>
+      <select value={shown} onChange={(e) => {
+        const v = e.target.value
+        setFile(v === 'file')
+        onChange(v === 'file' ? '' : v)
+      }}>
+        {[...audioModes, 'file'].map((m) => <option key={m} value={m}>{t(labels[m])}</option>)}
+      </select>
+      {shown === 'file' && <PathInput value={isMode ? '' : value} accept={accept} onChange={onChange} />}
+      {voiceRef && (shown === '' || shown === 'forced') && (
+        <div className="error">
+          {t('voiceWarn')} <button type="button" onClick={() => { setFile(false); onChange('generate') }}>{t('voiceSet')}</button>
+        </div>
+      )}
+      {voiceRef && shown === 'generate' && <small>{t('voiceOk')}</small>}
+    </>
+  )
+}
+
+export function FieldInput({ field, value, onChange, voiceRef }: { field: Field; value: string | string[] | undefined; onChange: (v: string | string[]) => void; voiceRef?: boolean }) {
   const { t, p, models } = useApp()
   const one = typeof value === 'string' ? value : ''
   const names = models.filter((m) => m.folder === field.dir).map((m) => m.name)
@@ -256,7 +287,7 @@ export function FieldInput({ field, value, onChange }: { field: Field; value: st
   } else if (field.t === 'model') {
     input = <PathInput value={one} list={names} onChange={onChange} />
   } else if (field.t === 'audio') {
-    input = <PathInput value={one} accept={field.accept} list={field.o} placeholder="forced / generate / none" onChange={onChange} />
+    input = <AudioMode value={one} accept={field.accept} voiceRef={!!voiceRef} onChange={onChange} />
   } else if (field.t === 'combo') {
     input = (
       <>
