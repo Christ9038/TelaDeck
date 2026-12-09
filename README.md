@@ -2,67 +2,128 @@
 
 English | [简体中文](README.zh-CN.md)
 
-A bilingual (English / Chinese) web UI and API server for [sfumato-ai/tela](https://github.com/sfumato-ai/tela). One static binary on the GPU machine; no Node or Python needed there.
+A bilingual (English / Chinese) web UI and API server for [sfumato-ai/tela](https://github.com/sfumato-ai/tela), the MiniMax H3 video and image generator. It ships as **one static binary** on the GPU machine: no Node, no Python.
+
+## Contents
+
+- [Features](#features)
+- [Quick start](#quick-start)
+- [Using the UI](#using-the-ui)
+- [Using the API](#using-the-api)
+- [Configuration](#configuration)
+- [Upscaling and frame interpolation](#upscaling-and-frame-interpolation)
+- [Prompt assistant](#prompt-assistant)
+- [Models and download sources](#models-and-download-sources)
+- [Notes and limitations](#notes-and-limitations)
+- [Development](#development)
+- [License](#license)
 
 ## Features
 
-- **Generate**: text to image/video, reference to video, first/last frame, character swap; tela's flags grouped into forms, plus free-form extra arguments
-- **Prompt assistant**: your own LLM turns a short idea into a prompt in MiniMax H3's format
-- **Inpaint** with an in-browser mask painter and FaceFix
-- **Upscale and interpolate** finished videos (SeedVR2, RIFE)
-- **Storyboard** (`--shots`) and **batch** (`--guides`)
-- **RefMod** building and management, checkpoint **quantization**
-- **Jobs**: single-GPU queue, live terminal preview, cancel, gallery, reuse settings
-- **Models**: list installed weights, resumable downloads from Hugging Face or ModelScope, verified by SHA-256
-- **System**: `tela doctor`, tela environment variables
-- **API**: `tela serve` compatible routes plus `/api/*`; optional resident mode keeps models loaded
+- **Create**: text to image or video, image to video, first/last frame, reference to video (with optional voice reference), character swap, talking avatar. Every tela flag is available in grouped forms, plus free-form extra arguments.
+- **Talking avatar**: a portrait and your audio; the video lasts as long as the speech, with a short lead-in so the lips start with the voice.
+- **Batch**: several ideas, first frames or versions in one click, and an HTTP API driven by saved templates (see [Using the API](#using-the-api)).
+- **Prompt assistant**: your own LLM turns a short idea into a prompt in MiniMax H3's format.
+- **Inpaint** with an in-browser mask painter and FaceFix; **storyboard** (`--shots`); **RefMod** building; checkpoint **quantization**.
+- **Upscale and interpolate** finished videos (SeedVR2, RIFE), with a before/after view.
+- **Jobs**: single-GPU queue, queue position and time estimates from your own history, live terminal preview, cancel, gallery with search, filters, stars and bulk delete, completion alerts. Every result records the full parameters (prompt, seed, LoRAs) in the job and inside the file, so any result can be reproduced.
+- **Models**: installed weights, resumable downloads from Hugging Face or ModelScope (checked by SHA-256).
+- **System**: `tela doctor`, tela environment variables.
+- **Three levels** (Basic, Advanced, Expert) so newcomers see a few choices and experts see everything.
 
-## Levels
+## Quick start
 
-The switch at the top of the sidebar sets how much is shown. It is remembered per browser and starts at Basic. It only changes the UI, not what the API accepts.
+TelaDeck needs [tela](https://github.com/sfumato-ai/tela) on the GPU machine, with the NVIDIA driver, `ffmpeg` and `ffprobe`. Tested with tela main (0.5.18).
 
-- **Basic**: seven features (text to video, image to video, first/last frame, reference to video, text to image, character swap, talking avatar). You give a prompt, pictures, shape, resolution, length and steps (a recommended count is preselected); the talking avatar takes a portrait and an audio file and lasts as long as the audio; missing models are downloaded with one button.
-- **Advanced**: the generate form with model, LoRA, VAE, references, size and sampling, plus inpaint, storyboard, batch and RefMod.
-- **Expert**: every option, quantization, environment variables, `tela doctor` and the API service.
-
-## Deploy
-
-Requires [tela](https://github.com/sfumato-ai/tela) on the GPU machine (with its NVIDIA driver, ffmpeg and ffprobe).
-
-Build on a development machine (Go 1.25+, Node 20+):
+Build on a development machine (Go as required by `go.mod`, Node 20+):
 
 ```bash
-make linux        # dist/teladeck-linux-amd64
+make linux        # produces dist/teladeck-linux-amd64
 ```
 
-Copy it to the GPU machine and run it. It listens on `0.0.0.0:8080` and asks for no login, so anyone who can reach the port controls the server. On a shared network add `--auth`: a token is generated, printed to the log and stored in `~/.teladeck/token`.
+Copy the binary to the GPU machine and run it:
+
+```bash
+./teladeck --listen 0.0.0.0:8080 --data ~/teladeck/data --tela /path/to/tela
+```
+
+Open `http://<machine>:8080`. The first screen is the Basic level; missing models are downloaded with one button.
+
+> **Security**: by default there is no login, so anyone who can reach the port controls the server. On a shared network add `--auth` (and preferably `--tls-cert`/`--tls-key`).
+
+## Using the UI
+
+The switch at the top of the sidebar sets how much is shown. It is remembered per browser and only changes the UI, not what the API accepts.
+
+| Level | What you get |
+|---|---|
+| **Basic** | Seven features and post-processing cards. You give a prompt, pictures, shape, resolution and length; recommended steps are preselected. Extra LoRAs, steps and seed sit under "More settings"; a batch card queues several jobs at once. |
+| **Advanced** | The full generate form (model, LoRA, VAE, references, size, sampling), inpaint, storyboard, batch (`--guides`), RefMod, upscale, interpolate, API and templates. |
+| **Expert** | Every option, quantization, environment variables, `tela doctor` and the resident service. |
+
+Form drafts survive a reload. Open any finished job to see its parameters under the result, make **another one** with a new seed, reuse the settings, or save them as a template.
+
+## Using the API
+
+Everything the UI does goes through `/api/*`, and `tela serve`-compatible routes (`/v1`, `/health`, `/free`, `/render`) are available too. When `--auth` is on, send the token as `Authorization: Bearer <token>`; it is stored in `<data>/token`.
+
+**Templates** are the way to push many jobs from your own program: keep the settings once, then send only what changes, usually the prompt and the reference files.
+
+1. Make a result you like, open it and press **Save as template** (or `PUT /api/templates/{name}` with `{"job": "<id>"}` or full `{"type", "params"}`). The seed is left open.
+2. Upload references once and refer to them by file name:
+
+   ```bash
+   curl http://host:8080/api/files -H "Authorization: Bearer $TOKEN" -F file=@person.png
+   ```
+
+3. Run the template:
+
+   ```bash
+   curl http://host:8080/api/templates/avatar/run -H "Authorization: Bearer $TOKEN" -d '{
+     "audio": "speech.wav",
+     "runs": [
+       {"prompt": "First idea",  "first_frame": "a.png"},
+       {"prompt": "Second idea", "first_frame": "b.png"}
+     ],
+     "count": 2
+   }'
+   ```
+
+| Field | Meaning |
+|---|---|
+| `runs` | A list of objects, one job each. Fields outside `runs` apply to every run. |
+| `count` | Versions of every run, each with its own seed (a fixed `seed` increases by one). |
+| any template parameter | `prompt`, `ref`, `first_frame`, `last_frame`, `audio`, `seed`, `frames`, `size`, … replaces the saved value. `null` removes it. Bare file names point to uploads. |
+
+Everything is validated before the first job is queued, so one mistake queues nothing. At most 200 jobs per call. The reply lists job ids (`202`); `GET /api/jobs/{id}` shows progress and outputs. The **API & templates** page lists your templates with ready-to-copy calls.
+
+Other routes: `GET/POST /api/jobs`, `POST /api/jobs/{id}/cancel`, `GET /api/events` (server-sent events), `GET /api/models`, `POST /api/models/download`, `GET /api/templates`, `DELETE /api/templates/{name}`.
+
+For a talking avatar through the API, pass `frames` yourself (the speech length times 24 fps). The UI adds a 0.6 s silent lead-in before the speech; do the same in your audio if the first words matter.
+
+## Configuration
 
 | Flag | Meaning |
 |---|---|
 | `--listen host:port` | Listen address, default `0.0.0.0:8080` |
 | `--tela <path>` | tela binary, default PATH then `~/.local/bin/tela` |
-| `--data <dir>` | Uploads, jobs and settings, default `~/.teladeck` |
+| `--data <dir>` | Uploads, jobs, templates and settings, default `~/.teladeck` |
 | `--root <dir>` | Extra directory the UI may read (repeatable) |
-| `--auth` | Require an access token (off by default) |
+| `--auth` | Require an access token (generated, printed to the log, stored in `<data>/token`) |
 | `--open-v1` | `/v1`, `/health`, `/free`, `/render` without a token when `--auth` is on (needed by the ComfyUI nodes) |
 | `--tls-cert` / `--tls-key` | Serve HTTPS. Without it traffic, including any token, is in clear text; use on trusted networks only |
+| `--version` | Print the version |
+
+Environment: `TELADECK_SDCLI`, `TELADECK_RIFE`, `TELADECK_SEEDVR2` override the post-processing tools; `H3_SKILL_ENDPOINT` the prompt skill source.
 
 ## Upscaling and frame interpolation
 
-Two post-processing cards work on a finished video (or an image, for upscaling): **Upscale** (SeedVR2 7B through stable-diffusion.cpp) and **Frame interpolation** (RIFE v4.26, ncnn-Vulkan). The beginner level offers a few tested combinations; the other levels expose size, model, passes, frame rate, CRF and, for experts, the temporal window, overlap, tiling and seed. Original audio is kept. Targets above 2x are upscaled in two passes, and 4K uses tiled VAE decoding.
+Two cards work on a finished video (or an image, for upscaling): **Upscale** (SeedVR2 7B through stable-diffusion.cpp) and **Frame interpolation** (RIFE v4.26, ncnn-Vulkan). Basic offers a few tested combinations; the other levels expose size, model, passes, frame rate, CRF and, for experts, the temporal window, overlap, tiling and seed. Original audio is kept. Targets above 2x are upscaled in two passes, and 4K uses tiled VAE decoding.
 
 - RIFE and the SeedVR2 weights download from the **Models** page (or the card itself).
-- `sd-cli` has no Linux CUDA release: run `scripts/build-sdcpp.sh` (or set `TELADECK_SDCLI`). Other overrides: `TELADECK_RIFE`, `TELADECK_SEEDVR2`.
-- ffmpeg and ffprobe must be installed. Intermediates are lossless PNGs in the job folder and are deleted afterwards; the disk need is shown before you start.
-- Measured on an RTX 4080 SUPER (7B, window 1): about 2.5 s per frame to 1080p, 4.7 s to 1440p, 21 s to 4K; interpolation to 60 fps takes seconds. A 5 s 768p clip to 1440p at 60 fps took under five minutes. Temporal windows are about 3x slower and did not clearly reduce flicker.
-
-## Notes
-
-- With neither model nor preset set, tela uses its default preset, whose Singularity checkpoint is not in the official download list. Use a quick-start recipe or pick a checkpoint.
-- By default each job starts tela afresh. Resident mode reuses loaded models for plain renders, without step preview; cancelling restarts the resident server.
-- Flags follow tela 0.5.16. With tela 0.5.14 or newer, resident mode takes preset, quantization, VRAM/GPU limits, image VAE and DWD adapter only from its start arguments; jobs asking for other values run through the CLI. Newer ones can be passed as extra arguments.
-- Not included: the ComfyUI nodes, tela's developer scripts, Windows support.
-- tela is licensed under BSL 1.1; model weights have their own licenses.
+- `sd-cli` has no Linux CUDA release: run `scripts/build-sdcpp.sh` (or set `TELADECK_SDCLI`).
+- ffmpeg and ffprobe must be installed. Intermediates are lossless PNGs in the job folder, deleted afterwards; the disk need is shown before you start.
+- Measured on an RTX 4080 SUPER (7B, window 1): about 2.5 s per frame to 1080p, 4.7 s to 1440p, 21 s to 4K; interpolation to 60 fps takes seconds. A 5 s 768p clip to 1440p at 60 fps took under five minutes.
 
 ## Prompt assistant
 
@@ -73,11 +134,18 @@ On the System page, download the skill and add an LLM (OpenAI-compatible `/chat/
 - API keys are stored in `<data>/llm.json` and never returned. Without `--auth`, anyone who reaches the port can still use them through the assistant.
 - Video only; the skill does not cover still images.
 
-## Download sources
+## Models and download sources
 
-Not every file is on ModelScope: the INT4 text encoder, the INT4/NVFP4 image checkpoints, AnyFlow2 and the Viggle INT4/NVFP4 checkpoints are Hugging Face only. The INT4/NVFP4 ref2va and fl2va checkpoints come from a third-party mirror (`AntaresX/minimax-h3-tela-dit`). The INT8 set is complete on ModelScope.
+The Models page lists what is installed and what can be downloaded, from Hugging Face and, where an identical file exists, ModelScope. Not every file is on ModelScope: the INT4 text encoder, the INT4/NVFP4 image checkpoints, AnyFlow2 and the Viggle INT4/NVFP4 checkpoints are Hugging Face only. The INT4/NVFP4 ref2va and fl2va checkpoints come from a third-party mirror (`AntaresX/minimax-h3-tela-dit`). The INT8 set is complete on ModelScope.
 
-## Develop
+## Notes and limitations
+
+- With neither model nor preset set, tela uses its default preset, whose Singularity checkpoint is not in the official download list. Use a quick-start recipe or pick a checkpoint.
+- Each job starts tela afresh. Resident mode reuses loaded models for plain renders, without step preview; cancelling restarts the resident server. Resident mode takes preset, quantization, VRAM/GPU limits, image VAE and DWD adapter only from its start arguments; jobs asking for other values run through the CLI.
+- Not included: the ComfyUI nodes, tela's developer scripts, Windows support.
+- Notifications on job completion need HTTPS to show desktop alerts; over plain HTTP only the tab title changes.
+
+## Development
 
 ```bash
 go build -o /tmp/faketela ./test/faketela     # stands in for tela without a GPU
@@ -86,4 +154,10 @@ cd web && npm run dev                         # hot reload, proxies to :8080
 make test
 ```
 
-`internal/schema/schema.json` is the single source for every flag, used by both the forms and argv building.
+Layout: `cmd/teladeck` (entry), `internal/api` (HTTP), `internal/jobs` (queue, command building, recipes), `internal/schema` (flag definitions), `internal/models` (catalog and downloads), `web/` (React + Vite, embedded into the binary). `internal/schema/schema.json` is the single source for every flag, used by both the forms and argv building.
+
+Issues and pull requests are welcome. Run `make test` first, and keep both languages in `web/src/i18n.ts` in step.
+
+## License
+
+This repository does not yet include a license file; until one is added, all rights are reserved by the author. tela is licensed under BSL 1.1, and model weights and the prompt skill have their own licenses.

@@ -6,7 +6,7 @@ import { Enhance } from './enhance'
 import { initialLang, type Key, type Lang } from './i18n'
 import { api, Ctx, errorText, levels, translate, useApp, type Job, type Level, type ModelFile, type Schema, type System } from './lib'
 import { jobTitle } from './jobinfo'
-import { JobDetail, Jobs, Models, Service, SystemPage } from './manage'
+import { ApiPage, JobDetail, Jobs, Models, Service, SystemPage } from './manage'
 import { Create, FeatureModels } from './simple'
 import './styles.css'
 
@@ -16,7 +16,7 @@ const pages: Page[] = [
   ['/inpaint', 'inpaint', <Inpaint />, 'advanced'], ['/storyboard', 'storyboard', <Storyboard />, 'advanced'],
   ['/batch', 'batch', <Batch />, 'advanced'], ['/refmod', 'refmod', <RefMod />, 'advanced'], ['/quantize', 'quantize', <Quantize />, 'expert'],
   ['/upscale', 'upscale', <Enhance kind="upscale" />, 'advanced'], ['/interpolate', 'interpolate', <Enhance kind="interpolate" />, 'advanced'],
-  ['/jobs', 'jobs', <Jobs />], ['/models', 'models', <Models />], ['/system', 'system', <SystemPage />], ['/service', 'service', <Service />, 'expert'],
+  ['/api', 'api', <ApiPage />, 'advanced'], ['/jobs', 'jobs', <Jobs />], ['/models', 'models', <Models />], ['/system', 'system', <SystemPage />], ['/service', 'service', <Service />, 'expert'],
 ]
 
 const noticeKey = 'teladeck.notify'

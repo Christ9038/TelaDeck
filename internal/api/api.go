@@ -115,6 +115,11 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /api/jobs", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, s.Jobs.List()) })
 	m.HandleFunc("POST /api/jobs", s.submit)
 	m.HandleFunc("POST /api/preview", s.preview)
+	m.HandleFunc("GET /api/templates", s.listTemplates)
+	m.HandleFunc("GET /api/templates/{name}", s.getTemplate)
+	m.HandleFunc("PUT /api/templates/{name}", s.saveTemplate)
+	m.HandleFunc("DELETE /api/templates/{name}", s.deleteTemplate)
+	m.HandleFunc("POST /api/templates/{name}/run", s.runTemplate)
 	m.HandleFunc("GET /api/jobs/{id}", s.getJob)
 	m.HandleFunc("GET /api/jobs/{id}/log", s.jobLog)
 	m.HandleFunc("POST /api/jobs/{id}/cancel", func(w http.ResponseWriter, r *http.Request) {

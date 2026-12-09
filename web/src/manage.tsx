@@ -262,6 +262,16 @@ export function JobDetail() {
       alert(errorText(e, lang))
     }
   }
+  const saveTemplate = async () => {
+    const name = prompt(t('templateName'), '')?.trim()
+    if (!name) return
+    try {
+      await api(`/api/templates/${encodeURIComponent(name)}`, 'PUT', { job: id })
+      navigate('/api')
+    } catch (e) {
+      alert(errorText(e, lang))
+    }
+  }
   const remove = async () => {
     if (!confirm(t('confirmDelete'))) return
     await api(`/api/jobs/${id}`, 'DELETE')
@@ -300,6 +310,7 @@ export function JobDetail() {
             </span>
             {!done && <button onClick={() => api(`/api/jobs/${id}/cancel`, 'POST')}>{t('cancel')}</button>}
             {done && job.request.type === 'render' && !job.request.params.guides && <button className="primary" onClick={again}>{t('again')}</button>}
+            {done && job.status === 'completed' && !job.request.params.guides && <button onClick={saveTemplate}>{t('saveTemplate')}</button>}
             {done && <button onClick={reuse}>{t(level === 'basic' && job.request.type !== 'enhance' ? 'editAdvanced' : 'reuse')}</button>}
             {job.status !== 'running' && <button onClick={remove}>{t('delete')}</button>}
           </div>
@@ -520,6 +531,72 @@ export function Service() {
         </div>
         {method === 'POST' && <textarea rows={6} value={body} onChange={(e) => setBody(e.target.value)} />}
         {response && <pre>{response}</pre>}
+      </div>
+    </>
+  )
+}
+
+type Template = { name: string; description?: string; type: string; params: Record<string, string[]>; updated: number }
+
+/** Reusable parameter sets, and how a program pushes work to them. */
+export function ApiPage() {
+  const { t, system } = useApp()
+  const { data, reload } = useApi<Template[]>('/api/templates', 5000)
+  const origin = location.origin
+  const [copied, setCopied] = useState('')
+  const copy = (key: string, text: string) => { navigator.clipboard?.writeText(text); setCopied(key); setTimeout(() => setCopied(''), 1500) }
+  const header = `-H "Authorization: Bearer $TELADECK_TOKEN"`
+  const sample = (tpl: Template) => {
+    const refs = tpl.params.ref?.length ? ',\n    "ref": ["person.png"]' : ''
+    const first = tpl.params['first-frame']?.length ? ',\n    "first_frame": "person.png"' : ''
+    const audio = tpl.params.audio?.[0] && !['forced', 'generate', 'none'].includes(tpl.params.audio[0]) ? ',\n    "audio": "speech.wav"' : ''
+    return `curl ${origin}/api/templates/${encodeURIComponent(tpl.name)}/run ${header} \\\n  -d '{"runs": [\n  {"prompt": "first idea"${refs}${first}${audio}},\n  {"prompt": "second idea"${refs}${first}${audio}}\n]}'`
+  }
+  const remove = async (name: string) => {
+    if (!confirm(t('confirmDelete'))) return
+    await api(`/api/templates/${encodeURIComponent(name)}`, 'DELETE').catch(() => {})
+    reload()
+  }
+  const upload = `curl ${origin}/api/files ${header} -F file=@person.png`
+  return (
+    <>
+      <h1>{t('api')}</h1>
+      <div className="card">
+        <p>{t('apiIntro')}</p>
+        <ol>
+          <li>{t('apiStep1')}</li>
+          <li>{t('apiStep2')}</li>
+          <li>{t('apiStep3')}</li>
+        </ol>
+        <p className="muted">{t('apiToken')} <code>{system.dataDir}/token</code></p>
+      </div>
+      <div className="card">
+        <div className="row"><strong className="grow">{t('apiUpload')}</strong><button type="button" onClick={() => copy('up', upload)}>{copied === 'up' ? t('copied') : t('copyParams')}</button></div>
+        <pre className="command">{upload}</pre>
+        <small className="muted">{t('apiUploadNote')}</small>
+      </div>
+      {data && !data.length && <p className="muted">{t('apiNoTemplates')}</p>}
+      {data?.map((tpl) => (
+        <div className="card" key={tpl.name}>
+          <div className="row wrap">
+            <strong className="grow">{tpl.name}</strong>
+            <small>{tpl.type} · {tpl.params.checkpoint?.[0]?.replace(/\.safetensors$/, '') ?? ''}</small>
+            <button type="button" onClick={() => copy(tpl.name, sample(tpl))}>{copied === tpl.name ? t('copied') : t('copyParams')}</button>
+            <button type="button" onClick={() => remove(tpl.name)}>{t('delete')}</button>
+          </div>
+          {tpl.params.prompt?.[0] && <p className="prompt clamp muted">{tpl.params.prompt[0]}</p>}
+          <pre className="command">{sample(tpl)}</pre>
+        </div>
+      ))}
+      <div className="card">
+        <strong>{t('apiRef')}</strong>
+        <table className="params"><tbody>
+          <tr><th>runs</th><td>{t('apiRuns')}</td></tr>
+          <tr><th>count</th><td>{t('apiCount')}</td></tr>
+          <tr><th>prompt, ref, first_frame, last_frame, audio, seed, frames, size…</th><td>{t('apiAny')}</td></tr>
+          <tr><th>null</th><td>{t('apiNull')}</td></tr>
+        </tbody></table>
+        <p className="muted">{t('apiResult')}</p>
       </div>
     </>
   )

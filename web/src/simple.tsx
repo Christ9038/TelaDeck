@@ -92,6 +92,9 @@ type State = {
   seconds: string; sound: 'auto' | 'none' | 'file' | 'voice'; audio: string; fixed: boolean; seed: string; steps: string // '' keeps the feature's own
   extraLoras?: { name: string; strength: string }[] // stacked on the feature's own LoRAs
   noTurbo?: boolean // Ref2VA on the base model, without the speed-up LoRA
+  copies?: string // versions to make of each job
+  multi?: boolean // the prompt box holds one idea per line
+  moreFirst?: string[] // further first frames for image-to-video
 }
 const initial: State = {
   feature: 't2v', prompt: '', first: '', last: '', refs: [''], video: '', character: '', who: '',
@@ -99,6 +102,8 @@ const initial: State = {
   seconds: '5', sound: 'auto', audio: '', fixed: false, seed: '42', steps: '', extraLoras: [],
 }
 
+/** Most jobs one click may queue. */
+const batchMax = 40
 const avatarPrompt = 'The person looks at the camera and speaks, lips moving in sync with the speech, with natural facial expressions and slight head movements. The camera stays still.'
 /** Names the one to replace, so a video with several people stays unambiguous. */
 const swapPrompt = (who: string) => who
@@ -205,16 +210,37 @@ export function Create() {
     ...(refs.length && { ref: refs }),
     }
   }
+  // Every combination of idea, first frame and version is a job of its own.
+  const ideas = s.multi && f !== 'remake' && !avatar ? s.prompt.split('\n').map((l) => l.trim()).filter(Boolean) : [s.prompt]
+  const firsts = f === 'i2v' ? [s.first, ...(s.moreFirst ?? [])].filter(Boolean) : [s.first]
+  const copies = Math.min(batchMax, Math.max(1, Math.floor(Number(s.copies) || 1)))
+  const total = ideas.length * firsts.length * copies
   const submit = async () => {
+    if (total > batchMax) return setError(t('batchTooMany').replace('{n}', String(batchMax)))
+    if (total > 8 && !confirm(t('batchConfirm').replace('{n}', String(total)))) return
     setBusy(true)
     setError('')
+    let made = 0
     try {
       const v = values()
       if (avatar) v.audio = await withLeadIn(s.audio)
-      const job = await api<Job>('/api/jobs', 'POST', toRequest('render', { values: v, extra: '' }))
-      navigate(`/jobs/${job.id}`)
+      let first = ''
+      for (const idea of ideas) {
+        for (const frame of firsts) {
+          for (let c = 0; c < copies; c++) {
+            // A fixed seed still gives each version its own.
+            const seed = s.fixed ? String((Number(s.seed) || 0) + made) : '-1'
+            const one: Values = { ...v, seed, ...(f !== 'remake' && !avatar && idea.trim() && { prompt: idea.trim() }), ...(f === 'i2v' && { 'first-frame': frame }) }
+            const job = await api<Job>('/api/jobs', 'POST', toRequest('render', { values: one, extra: '' }))
+            first ||= job.id
+            made++
+          }
+        }
+      }
+      navigate(total > 1 ? '/jobs' : `/jobs/${first}`)
     } catch (e) {
-      setError(errorText(e, lang))
+      setError(`${made ? `${t('batchPartial').replace('{n}', String(made))} ` : ''}${errorText(e, lang)}`)
+      if (made) navigate('/jobs')
     }
     setBusy(false)
   }
@@ -286,10 +312,10 @@ export function Create() {
             <small>{t('swapWhoNote')}</small>
           </label>
         )}
-        <label className="field">{t(avatar ? 'actingPrompt' : 'prompt')}
-          <textarea rows={avatar ? 3 : 6} placeholder={f === 'remake' || avatar ? t('optional') : t('ideaHint')} value={s.prompt} onChange={(e) => set({ prompt: e.target.value })} />
+        <label className="field">{t(avatar ? 'actingPrompt' : s.multi ? 'ideasPrompt' : 'prompt')}
+          <textarea rows={avatar ? 3 : 6} placeholder={f === 'remake' || avatar ? t('optional') : t(s.multi ? 'ideasHint' : 'ideaHint')} value={s.prompt} onChange={(e) => set({ prompt: e.target.value })} />
         </label>
-        {!still && !avatar && (
+        {!still && !avatar && !s.multi && (
           <PromptAssistant key={f} simple={{ mode: promptModes[f], idea: s.prompt }} blocked={needAssets}
             inputs={{ refs, firstFrame: first, lastFrame: last, seconds: f === 'remake' ? videoSeconds || undefined : frames / 24 }} onUse={(prompt, seconds) => set(f === 'remake' || !(seconds > 0) ? { prompt } : { prompt, seconds: String(seconds) })} />
         )}
@@ -372,9 +398,37 @@ export function Create() {
         </div>
         </details>
       </div>
+      <details className="card more" open={!!s.multi || copies > 1 || !!s.moreFirst?.length}>
+        <summary>{t('batchTitle')}{total > 1 && ` · ${total}`}</summary>
+        <p className="muted">{t('batchIntro')}</p>
+        {f !== 'remake' && !avatar && (
+          <label className="check"><input type="checkbox" checked={!!s.multi} onChange={(e) => set({ multi: e.target.checked })} />{t('batchMulti')}</label>
+        )}
+        {f === 'i2v' && (
+          <div className="field">
+            <span>{t('batchMoreImages')}</span>
+            {(s.moreFirst ?? []).map((img, i) => (
+              <div className="row" key={i}>
+                <div className="grow"><PathInput value={img} accept="image" onChange={(v) => set({ moreFirst: (s.moreFirst ?? []).map((x, j) => (i === j ? v : x)) })} /></div>
+                <button type="button" onClick={() => set({ moreFirst: (s.moreFirst ?? []).filter((_, j) => j !== i) })}>{t('remove')}</button>
+              </div>
+            ))}
+            <div><button type="button" onClick={() => set({ moreFirst: [...(s.moreFirst ?? []), ''] })}>+ {t('add')}</button></div>
+          </div>
+        )}
+        <div className="row">
+          <span>{t('batchCopies')}</span>
+          <input type="number" min="1" max={batchMax} style={{ width: 90 }} value={s.copies ?? '1'} onChange={(e) => set({ copies: e.target.value })} />
+          <small>{t('batchCopiesNote')}</small>
+        </div>
+        {total > 1 && (
+          <p><strong>{t('batchTotal').replace('{n}', String(total))}</strong>
+            {seconds > 0 && <> · {t('estTotal')}: {duration(seconds * total, t)}</>}</p>
+        )}
+      </details>
       {error && <p className="error">{error}</p>}
       <div className="actions">
-        <button type="button" className="primary" disabled={busy || !!need || missing.length > 0} onClick={submit}>{t('go')}</button>
+        <button type="button" className="primary" disabled={busy || !!need || missing.length > 0} onClick={submit}>{total > 1 ? t('goN').replace('{n}', String(total)) : t('go')}</button>
         <button type="button" onClick={openAdvanced}>{t('openAdvanced')}</button>
         <span className="need">{missing.length ? t('needModels') : need}</span>
       </div>
