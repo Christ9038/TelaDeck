@@ -160,4 +160,4 @@ make test
 
 ## 许可证
 
-本仓库暂未包含许可证文件；在添加之前，作者保留所有权利。tela 采用 BSL 1.1 许可，模型权重和提示词技能各有自己的许可证。
+TelaDeck 采用 [Apache License 2.0](LICENSE) 许可。该许可只涵盖 TelaDeck 本身：[tela](https://github.com/sfumato-ai/tela) 采用 BSL 1.1 许可，模型权重和提示词技能各有自己的许可证。

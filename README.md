@@ -160,4 +160,4 @@ Issues and pull requests are welcome. Run `make test` first, and keep both langu
 
 ## License
 
-This repository does not yet include a license file; until one is added, all rights are reserved by the author. tela is licensed under BSL 1.1, and model weights and the prompt skill have their own licenses.
+TelaDeck is licensed under the [Apache License 2.0](LICENSE). This covers TelaDeck only: [tela](https://github.com/sfumato-ai/tela) is licensed under BSL 1.1, and model weights and the prompt skill have their own licenses.
