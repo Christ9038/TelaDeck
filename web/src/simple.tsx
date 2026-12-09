@@ -2,10 +2,11 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { PromptAssistant } from './assist'
-import { Enhance, tools, type Tool } from './enhance'
+import { Enhance, duration, tools, type Tool } from './enhance'
+import { estimateRender } from './jobinfo'
 import { PathInput } from './fields'
 import { emptyForm, toRequest } from './form'
-import { api, baseName, bytes, errorText, fileURL, kindOf, setDraft, useApi, useApp, useDraft, type Job, type ModelFile, type Values } from './lib'
+import { api, baseName, speechLead, withLeadIn, bytes, errorText, fileURL, kindOf, setDraft, useApi, useApp, useDraft, type Job, type ModelFile, type Values } from './lib'
 import { defaultSteps, features, withoutTurbo, framesFor, imageSize, imageSizes, isLargeImage, lengths, nearestRatio, qualities, ratios, remakeSize, resolve, stepChoices, videoSize, type Feature, type ImageSize, type Quality } from './presets'
 
 type CatalogItem = { id: string; file: string; ms?: string; size: number; state: string; done: number; total: number; error?: string }
@@ -139,6 +140,7 @@ export function Create() {
   const navigate = useNavigate()
   const models = useModels()
   const [s, setState] = useDraft<State>('simple', initial)
+  const [more, setMore] = useState(() => (s.extraLoras?.length ?? 0) > 0 || !!s.steps || s.fixed || !!s.noTurbo)
   const [tool, setTool] = useDraft<'' | Tool>('tool', '')
   const set = (patch: Partial<State>) => setState((old) => ({ ...old, ...patch }))
   const [error, setError] = useState('')
@@ -156,7 +158,7 @@ export function Create() {
   const avatar = f === 'avatar'
   // A talking head lasts as long as its speech.
   const speech = Number.isFinite(audioSeconds) ? audioSeconds : 0
-  const frames = framesFor(avatar ? speech : Number(s.seconds) || 0)
+  const frames = framesFor(avatar ? (speech ? speech + speechLead : 0) : Number(s.seconds) || 0)
   const plain = f === 'ref2va' && !!s.noTurbo
   const recommended = String(defaultSteps(f, plain))
   const steps = s.steps || recommended
@@ -207,7 +209,9 @@ export function Create() {
     setBusy(true)
     setError('')
     try {
-      const job = await api<Job>('/api/jobs', 'POST', toRequest('render', { values: values(), extra: '' }))
+      const v = values()
+      if (avatar) v.audio = await withLeadIn(s.audio)
+      const job = await api<Job>('/api/jobs', 'POST', toRequest('render', { values: v, extra: '' }))
       navigate(`/jobs/${job.id}`)
     } catch (e) {
       setError(errorText(e, lang))
@@ -219,16 +223,22 @@ export function Create() {
     setLevel('advanced')
   }
   const shape = (w: number, h: number) => set({ ratio: nearestRatio(w, h) })
+  const history = useApi<Job[]>('/api/jobs').data
+  const seconds = !still ? estimateRender(history, values() as Record<string, string | string[] | undefined>) : 0
 
   return (
     <>
       <h1>{t('create')}</h1>
+      <div className="group-title">{t('groupCreate')}</div>
       <div className="features">
         {features.map(({ id, icon }) => (
           <button type="button" key={id} className={!tool && id === f ? 'feature on' : 'feature'} aria-pressed={!tool && id === f} onClick={() => { setTool(''); set(id === f ? {} : { feature: id, steps: '' }) }}>
             <span className="icon">{icon}</span><strong>{t(id)}</strong><small>{t(`${id}Help`)}</small>
           </button>
         ))}
+      </div>
+      <div className="group-title">{t('groupPost')}</div>
+      <div className="features">
         {tools.map(({ id, icon }) => (
           <button type="button" key={id} className={tool === id ? 'feature on' : 'feature'} aria-pressed={tool === id} onClick={() => setTool(tool === id ? '' : id)}>
             <span className="icon">{icon}</span><strong>{t(id)}</strong><small>{t(`${id}Help`)}</small>
@@ -238,12 +248,6 @@ export function Create() {
       {tool ? <Enhance kind={tool} embedded /> : <>
       <div className="card">
         <Missing feature={f} models={models} large={large} noTurbo={plain} />
-        {f === 'ref2va' && (
-          <div className="field">
-            <label className="check"><input type="checkbox" checked={plain} onChange={(e) => set({ noTurbo: e.target.checked, steps: '' })} />{t('noTurbo')}</label>
-            <small>{t('noTurboNote')}</small>
-          </div>
-        )}
         {f === 'i2v' && <Asset label={t('firstImage')} accept="image" value={s.first} onChange={(first) => set({ first })} onShape={shape} />}
         {f === 'fl2va' && (
           <div className="grid">
@@ -333,6 +337,14 @@ export function Create() {
             )}
           </>
         )}
+        <details className="more" open={more} onToggle={(e) => setMore(e.currentTarget.open)}>
+        <summary>{t('moreSettings')}</summary>
+        {f === 'ref2va' && (
+          <div className="field">
+            <label className="check"><input type="checkbox" checked={plain} onChange={(e) => set({ noTurbo: e.target.checked, steps: '' })} />{t('noTurbo')}</label>
+            <small>{t('noTurboNote')}</small>
+          </div>
+        )}
         <div className="field">
           <span>{t('extraLora')}</span>
           {extras.map((l, i) => (
@@ -358,13 +370,15 @@ export function Create() {
           <label className="check"><input type="checkbox" checked={s.fixed} onChange={(e) => set({ fixed: e.target.checked })} />{t('fixSeed')}</label>
           {s.fixed && <input type="number" min="0" style={{ width: 140 }} value={s.seed} onChange={(e) => set({ seed: e.target.value })} />}
         </div>
+        </details>
       </div>
       {error && <p className="error">{error}</p>}
       <div className="actions">
         <button type="button" className="primary" disabled={busy || !!need || missing.length > 0} onClick={submit}>{t('go')}</button>
         <button type="button" onClick={openAdvanced}>{t('openAdvanced')}</button>
-        <small>{missing.length ? t('needModels') : need}</small>
+        <span className="need">{missing.length ? t('needModels') : need}</span>
       </div>
+      {!need && !missing.length && seconds > 0 && <p className="muted">{t('estTotal')}: {duration(seconds, t)} · {t('estNote')}</p>}
       </>}
     </>
   )

@@ -4,7 +4,8 @@ import { BrowserRouter, NavLink, Route, Routes, useNavigate } from 'react-router
 import { Batch, Generate, Inpaint, Quantize, RefMod, Storyboard } from './create'
 import { Enhance } from './enhance'
 import { initialLang, type Key, type Lang } from './i18n'
-import { api, Ctx, errorText, levels, translate, useApp, type Level, type ModelFile, type Schema, type System } from './lib'
+import { api, Ctx, errorText, levels, translate, useApp, type Job, type Level, type ModelFile, type Schema, type System } from './lib'
+import { jobTitle } from './jobinfo'
 import { JobDetail, Jobs, Models, Service, SystemPage } from './manage'
 import { Create, FeatureModels } from './simple'
 import './styles.css'
@@ -18,9 +19,54 @@ const pages: Page[] = [
   ['/jobs', 'jobs', <Jobs />], ['/models', 'models', <Models />], ['/system', 'system', <SystemPage />], ['/service', 'service', <Service />, 'expert'],
 ]
 
+const noticeKey = 'teladeck.notify'
+const canNotify = () => typeof Notification !== 'undefined' && window.isSecureContext
+
+/**
+ * Tells the person when a job they were waiting on is done: the tab title
+ * always, and a desktop notification where the browser allows one.
+ */
+function useCompletionNotice() {
+  const { t } = useApp()
+  const [on, setOn] = useState(() => localStorage.getItem(noticeKey) === 'on')
+  useEffect(() => {
+    if (!on) return
+    const title = document.title
+    const seen = new Map<string, string>()
+    const restore = () => { document.title = title }
+    const done = (j: Job) => {
+      const ok = j.status === 'completed'
+      document.title = `${ok ? '✓' : '✗'} ${t(ok ? 'noticeDone' : 'noticeFailed')} · TelaDeck`
+      if (canNotify() && Notification.permission === 'granted' && document.hidden) {
+        const n = new Notification(`${ok ? '✓' : '✗'} ${t(ok ? 'noticeDone' : 'noticeFailed')}`, { body: jobTitle(j) })
+        n.onclick = () => { window.focus(); location.assign(`/jobs/${j.id}`) }
+      }
+    }
+    // Jobs already running when this page opened are told apart from new ones.
+    api<Job[]>('/api/jobs').then((list) => list.forEach((j) => seen.set(j.id, j.status)), () => {})
+    const events = new EventSource('/api/events')
+    events.addEventListener('job', (e) => {
+      const j: Job = JSON.parse((e as MessageEvent).data)
+      const before = seen.get(j.id)
+      seen.set(j.id, j.status)
+      if ((before === 'queued' || before === 'running') && (j.status === 'completed' || j.status === 'failed')) done(j)
+    })
+    window.addEventListener('focus', restore)
+    return () => { events.close(); window.removeEventListener('focus', restore); restore() }
+  }, [on, t])
+  const toggle = async () => {
+    if (!on && canNotify() && Notification.permission === 'default') await Notification.requestPermission()
+    const next = !on
+    localStorage.setItem(noticeKey, next ? 'on' : 'off')
+    setOn(next)
+  }
+  return { on, toggle }
+}
+
 function Shell({ langButton }: { langButton: React.ReactNode }) {
   const { t, level, setLevel, system } = useApp()
   const navigate = useNavigate()
+  const notice = useCompletionNotice()
   const home: Page = level === 'basic' ? ['/', 'create', <Create />] : ['/', 'generate', <Generate />]
   const all = pages.map((page): Page => (page[0] === '/models' && level === 'basic' ? ['/models', 'models', <FeatureModels />] : page))
   const listed = [home, ...all.filter(([, , , from]) => !from || levels.indexOf(level) >= levels.indexOf(from))]
@@ -35,6 +81,7 @@ function Shell({ langButton }: { langButton: React.ReactNode }) {
           ))}
         </div>
         {listed.map(([path, key]) => <NavLink key={path} to={path} end={path === '/'}>{t(key)}</NavLink>)}
+        <button className="lang" onClick={notice.toggle} title={canNotify() ? '' : t('noticeTitleOnly')}>{notice.on ? '🔔' : '🔕'} {t(notice.on ? 'noticeOn' : 'noticeOff')}</button>
         {langButton}
       </nav>
       <main>

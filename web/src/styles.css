@@ -99,3 +99,31 @@ figure img, figure video { max-width: 100%; max-height: 70vh; display: block; }
 .params { width: 100%; border-collapse: collapse; font-size: 13px; }
 .params th { text-align: left; font-weight: 500; color: var(--muted); padding: 2px 12px 2px 0; vertical-align: top; white-space: nowrap; }
 .params td { white-space: pre-wrap; word-break: break-all; }
+.toolbar { margin: 4px 0 12px; align-items: center; }
+.search { width: 220px; }
+.job { position: relative; }
+.job .job-link { color: inherit; text-decoration: none; display: block; }
+.job .meta { gap: 6px; margin-top: 6px; }
+.job p.title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 4px 0; min-height: 2.6em; }
+.job .shot img { object-fit: contain; }
+.job .star { position: absolute; top: 14px; right: 14px; border-radius: 50%; width: 30px; height: 30px; padding: 0; background: #0006; color: #fff; border: none; font-size: 16px; }
+.job .star.on { color: #ffc83d; }
+.job .pick-box { position: absolute; top: 16px; left: 16px; width: 20px; height: 20px; }
+.job.chosen { outline: 2px solid var(--accent); }
+button.danger { color: #c0392b; }
+.facts { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 8px 0; }
+.facts small { color: var(--muted); margin-right: 4px; }
+.prompt { white-space: pre-wrap; margin: 8px 0; }
+.prompt.clamp { display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+button.link { border: none; background: none; color: var(--accent); padding: 0; }
+details summary { cursor: pointer; margin: 8px 0; color: var(--muted); }
+.compare { position: relative; line-height: 0; }
+.compare img { width: 100%; display: block; }
+.compare img.before { position: absolute; inset: 0; height: 100%; }
+.compare .handle { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; box-shadow: 0 0 4px #0008; }
+input[type=range] { width: 100%; }
+.lang + .lang { margin-top: 8px; }
+.group-title { margin: 14px 0 6px; font-size: 13px; color: var(--muted); letter-spacing: .04em; }
+details.more { margin-top: 12px; }
+details.more > summary { font-weight: 500; color: var(--fg, inherit); }
+.need { color: var(--muted); font-size: 14px; align-self: center; }

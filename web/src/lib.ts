@@ -77,6 +77,36 @@ export async function uploadFiles(list: FileList | File[]) {
   return api<Entry[]>('/api/files', 'POST', form)
 }
 
+/**
+ * Speech with a quiet lead-in. The model keeps the portrait's closed mouth for
+ * about half a second at the start, so speech that begins at 0 s goes unspoken
+ * on screen; a short silence first lets the lips start together with the voice.
+ */
+export const speechLead = 0.6
+export async function withLeadIn(path: string, lead = speechLead) {
+  const bytes = await (await fetch(fileURL(path))).arrayBuffer()
+  const ctx = new AudioContext()
+  const audio = await ctx.decodeAudioData(bytes)
+  await ctx.close()
+  const rate = audio.sampleRate
+  const pad = Math.round(lead * rate)
+  const n = audio.length + pad
+  const mono = new Float32Array(n)
+  for (let c = 0; c < audio.numberOfChannels; c++) {
+    const ch = audio.getChannelData(c)
+    for (let i = 0; i < ch.length; i++) mono[pad + i] += ch[i] / audio.numberOfChannels
+  }
+  const wav = new DataView(new ArrayBuffer(44 + n * 2))
+  const str = (o: number, s: string) => { for (let i = 0; i < s.length; i++) wav.setUint8(o + i, s.charCodeAt(i)) }
+  str(0, 'RIFF'); wav.setUint32(4, 36 + n * 2, true); str(8, 'WAVEfmt '); wav.setUint32(16, 16, true)
+  wav.setUint16(20, 1, true); wav.setUint16(22, 1, true); wav.setUint32(24, rate, true); wav.setUint32(28, rate * 2, true)
+  wav.setUint16(32, 2, true); wav.setUint16(34, 16, true); str(36, 'data'); wav.setUint32(40, n * 2, true)
+  for (let i = 0; i < n; i++) wav.setInt16(44 + i * 2, Math.max(-1, Math.min(1, mono[i])) * 0x7fff, true)
+  const name = `${baseName(path).replace(/\.[^.]+$/, '')}-lead.wav`
+  const [saved] = await uploadFiles([new File([wav.buffer], name, { type: 'audio/wav' })])
+  return saved.path
+}
+
 export const fileURL = (path: string, download = false) =>
   `/api/file?path=${encodeURIComponent(path)}${download ? '&download=1' : ''}`
 export const thumbURL = (path: string) => `/api/thumb?path=${encodeURIComponent(path)}`
@@ -108,11 +138,40 @@ export function useApi<T>(path: string, interval = 0) {
 }
 
 const drafts = new Map<string, unknown>()
-/** State that survives navigating between pages. */
+const draftKey = (key: string) => `teladeck.draft.${key}`
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+
+/** A draft from memory, else from the browser's storage, so a reload keeps what was typed. */
+const readDraft = (key: string): unknown => {
+  if (drafts.has(key)) return drafts.get(key)
+  try {
+    const raw = localStorage.getItem(draftKey(key))
+    if (raw !== null) {
+      const value = JSON.parse(raw)
+      drafts.set(key, value)
+      return value
+    }
+  } catch { /* unreadable or blocked: start fresh */ }
+  return undefined
+}
+const keepDraft = (key: string, value: unknown) => {
+  drafts.set(key, value)
+  try { localStorage.setItem(draftKey(key), JSON.stringify(value)) } catch { /* storage full or blocked */ }
+}
+
+/** State that survives navigating between pages and reloading the tab. */
 export function useDraft<T>(key: string, initial: T) {
-  const [value, setValue] = useState<T>(() => (drafts.has(key) ? (drafts.get(key) as T) : initial))
-  useEffect(() => { drafts.set(key, value) }, [key, value])
+  const [value, setValue] = useState<T>(() => {
+    const saved = readDraft(key)
+    if (saved === undefined) return initial
+    // Fields added since the draft was saved take their defaults.
+    return (isRecord(initial) && isRecord(saved) ? { ...initial, ...saved } : saved) as T
+  })
+  useEffect(() => {
+    const id = setTimeout(() => keepDraft(key, value), 250)
+    return () => { clearTimeout(id); drafts.set(key, value) }
+  }, [key, value])
   return [value, setValue] as const
 }
-export const setDraft = (key: string, value: unknown) => drafts.set(key, value)
-export const getDraft = <T,>(key: string) => drafts.get(key) as T | undefined
+export const setDraft = (key: string, value: unknown) => keepDraft(key, value)
+export const getDraft = <T,>(key: string) => readDraft(key) as T | undefined

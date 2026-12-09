@@ -4,8 +4,9 @@ import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { api, baseName, bytes, errorText, fileURL, kindOf, setDraft, useApi, useApp, type Job, type ModelFile } from './lib'
-import { enhanceSummary, openTool, stageText } from './enhance'
+import { api, baseName, bytes, errorText, fileURL, kindOf, setDraft, thumbURL, useApi, useApp, type Job, type ModelFile } from './lib'
+import { duration, enhanceSummary, openTool, stageText } from './enhance'
+import { estimateRender, jobKind, jobTitle, readStars, shortTime, writeStars } from './jobinfo'
 import type { Key } from './i18n'
 
 const Status = ({ status }: { status: string }) => {
@@ -21,22 +22,87 @@ function Media({ path, thumb }: { path: string; thumb?: boolean }) {
   return <span className="icon">📄</span>
 }
 
+type Filter = 'all' | 'video' | 'image' | 'enhance' | 'stars'
+
+/** A picture of a result: images as they are, videos by their first frame. */
+function Thumb({ job }: { job: Job }) {
+  const out = job.outputs[0]
+  if (!out) return <span className="icon">{job.status === 'failed' ? '⚠️' : job.status === 'canceled' ? '✕' : '⏳'}</span>
+  const kind = kindOf(out)
+  if (kind === 'image') return <img src={fileURL(out)} loading="lazy" alt="" />
+  if (kind === 'video') return <img src={thumbURL(out)} loading="lazy" alt="" onError={(e) => { e.currentTarget.replaceWith(Object.assign(document.createElement('span'), { className: 'icon', textContent: '🎬' })) }} />
+  return <span className="icon">{kind === 'audio' ? '🎵' : '📄'}</span>
+}
+
 export function Jobs() {
   const { t } = useApp()
-  const { data } = useApi<Job[]>('/api/jobs', 2000)
+  const { data, reload } = useApi<Job[]>('/api/jobs', 2000)
+  const [filter, setFilter] = useState<Filter>('all')
+  const [query, setQuery] = useState('')
+  const [stars, setStars] = useState(readStars)
+  const [picking, setPicking] = useState(false)
+  const [chosen, setChosen] = useState<Set<string>>(new Set())
+  const jobs = data ?? []
+  const running = jobs.filter((j) => j.status === 'running').length
+  const waiting = jobs.filter((j) => j.status === 'queued').sort((a, b) => a.created - b.created).map((j) => j.id)
+  const shown = jobs
+    .filter((j) => (filter === 'all' ? true : filter === 'stars' ? stars.has(j.id) : jobKind(j) === filter))
+    .filter((j) => !query.trim() || `${jobTitle(j)} ${j.request.params.prompt?.[0] ?? ''}`.toLowerCase().includes(query.trim().toLowerCase()))
+  const star = (id: string) => {
+    const next = new Set(stars)
+    if (!next.delete(id)) next.add(id)
+    setStars(next)
+    writeStars(next)
+  }
+  const toggle = (id: string) => setChosen((old) => { const n = new Set(old); if (!n.delete(id)) n.add(id); return n })
+  const removeChosen = async () => {
+    if (!chosen.size || !confirm(`${t('confirmDelete')} (${chosen.size})`)) return
+    for (const id of chosen) await api(`/api/jobs/${id}`, 'DELETE').catch(() => {})
+    setChosen(new Set())
+    setPicking(false)
+    reload()
+  }
+  const filters: Filter[] = ['all', 'video', 'image', 'enhance', 'stars']
+  const names: Record<Filter, Key> = { all: 'filterAll', video: 'filterVideo', image: 'filterImage', enhance: 'filterEnhance', stars: 'filterStars' }
   return (
     <>
       <h1>{t('jobs')}</h1>
+      <div className="row wrap toolbar">
+        <div className="segmented">
+          {filters.map((f) => <button type="button" key={f} className={f === filter ? 'primary' : ''} aria-pressed={f === filter} onClick={() => setFilter(f)}>{t(names[f])}</button>)}
+        </div>
+        <input className="search" type="search" placeholder={t('searchJobs')} value={query} onChange={(e) => setQuery(e.target.value)} />
+        <span className="grow" />
+        {picking ? (
+          <>
+            <button type="button" className="danger" disabled={!chosen.size} onClick={removeChosen}>{t('deleteChosen')} ({chosen.size})</button>
+            <button type="button" onClick={() => { setPicking(false); setChosen(new Set()) }}>{t('cancel')}</button>
+          </>
+        ) : <button type="button" onClick={() => setPicking(true)}>{t('select')}</button>}
+      </div>
       {data && !data.length && <p className="muted">{t('empty')}</p>}
+      {data && !!data.length && !shown.length && <p className="muted">{t('noMatches')}</p>}
       <div className="gallery">
-        {data?.map((j) => (
-          <Link to={`/jobs/${j.id}`} key={j.id} className="card job">
-            <div className="shot">{j.outputs[0] ? <Media path={j.outputs[0]} thumb /> : <span className="icon">⏳</span>}</div>
-            <div className="row"><Status status={j.status} /><small className="grow">{j.request.type}</small><small>{new Date(j.created * 1000).toLocaleString()}</small></div>
-            <p>{j.request.type === 'enhance' ? enhanceSummary(j.request.params) : (j.request.params.prompt?.[0] ?? j.request.params.output?.[0] ?? j.id)}</p>
-            {j.status === 'running' && <progress max="100" value={j.progress} />}
-          </Link>
-        ))}
+        {shown.map((j) => {
+          const ahead = j.status === 'queued' ? running + waiting.indexOf(j.id) : 0
+          return (
+            <div key={j.id} className={`card job${chosen.has(j.id) ? ' chosen' : ''}`}>
+              <Link to={`/jobs/${j.id}`} className="job-link" onClick={(e) => { if (picking) { e.preventDefault(); if (j.status !== 'running') toggle(j.id) } }}>
+                <div className="shot"><Thumb job={j} /></div>
+                <div className="row wrap meta">
+                  <Status status={j.status} />
+                  {j.status === 'queued' && ahead > 0 && <small>{t('ahead').replace('{n}', String(ahead))}</small>}
+                  <small className="grow" />
+                  <small>{shortTime(j.created)}</small>
+                </div>
+                <p className="title">{jobTitle(j)}</p>
+                {j.status === 'running' && <progress max="100" value={j.progress} />}
+              </Link>
+              {picking ? <input type="checkbox" className="pick-box" disabled={j.status === 'running'} checked={chosen.has(j.id)} onChange={() => toggle(j.id)} />
+                : <button type="button" className={`star${stars.has(j.id) ? ' on' : ''}`} title={t('filterStars')} onClick={() => star(j.id)}>{stars.has(j.id) ? '★' : '☆'}</button>}
+            </div>
+          )
+        })}
       </div>
     </>
   )
@@ -44,14 +110,25 @@ export function Jobs() {
 
 const decode = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
 
-/** The parameters a result was made with, for copying or keeping. */
+/** The parameters a result was made with, for reading, copying or keeping. */
 function Recipe({ job }: { job: Job }) {
   const { t } = useApp()
   const [copied, setCopied] = useState(false)
+  const [open, setOpen] = useState(false)
   const { type, params, extra } = job.request
   const json = JSON.stringify({ type, params, extra }, null, 2)
   const rows = Object.entries(params).filter(([k]) => k !== 'prompt')
   const prompt = params.prompt?.[0]
+  const long = !!prompt && (prompt.length > 420 || prompt.split('\n').length > 6)
+  const one = (k: string) => params[k]?.[0]
+  const frames = +(one('frames') ?? 0)
+  const facts: [Key, string][] = type === 'render' ? [
+    ...(one('size') ? [['factSize', one('size')!.replace('x', '×')] as [Key, string]] : []),
+    ...(frames > 1 ? [['factLength', `${(frames / 24).toFixed(1)} s`] as [Key, string]] : []),
+    ...(one('seed') ? [['factSeed', one('seed')!] as [Key, string]] : []),
+    ...(one('checkpoint') ? [['factModel', one('checkpoint')!.replace(/\.safetensors$/, '')] as [Key, string]] : []),
+    ...(params.lora?.length ? [['factLora', String(params.lora.length)] as [Key, string]] : []),
+  ] : []
   return (
     <div className="card">
       <div className="row wrap">
@@ -65,18 +142,65 @@ function Recipe({ job }: { job: Job }) {
           URL.revokeObjectURL(a.href)
         }}>{t('saveParams')}</button>
       </div>
-      {prompt && <p style={{ whiteSpace: 'pre-wrap' }}>{prompt}</p>}
-      <table className="params"><tbody>
-        {rows.map(([k, v]) => <tr key={k}><th>{k}</th><td>{v.map((x) => (x.length > 240 ? `${x.slice(0, 240)}…` : x)).join('\n')}</td></tr>)}
-      </tbody></table>
+      {!!facts.length && <div className="facts">{facts.map(([k, v]) => <span key={k}><small>{t(k)}</small> {v}</span>)}</div>}
+      {prompt && <p className={long && !open ? 'prompt clamp' : 'prompt'}>{prompt}</p>}
+      {long && <button type="button" className="link" onClick={() => setOpen(!open)}>{open ? t('collapse') : t('expand')}</button>}
+      <details>
+        <summary>{t('allParams')}</summary>
+        <table className="params"><tbody>
+          {rows.map(([k, v]) => <tr key={k}><th>{k}</th><td>{v.map((x) => (x.length > 240 ? `${x.slice(0, 240)}…` : x)).join('\n')}</td></tr>)}
+        </tbody></table>
+      </details>
       <small className="muted">{t('paramsNote')}</small>
+    </div>
+  )
+}
+
+/** Original and result of an upscale or interpolation, to see what changed. */
+function Compare({ job }: { job: Job }) {
+  const { t } = useApp()
+  const input = job.request.params.input?.[0]
+  const out = job.outputs[0]
+  const video = useRef<HTMLVideoElement>(null)
+  const resume = useRef({ time: 0, playing: false })
+  const [pos, setPos] = useState(50)
+  const [original, setOriginal] = useState(false)
+  if (!input || !out || job.status !== 'completed' || kindOf(out) !== kindOf(input)) return null
+  if (kindOf(out) === 'image') {
+    return (
+      <div className="card">
+        <strong>{t('compare')}</strong>
+        <div className="compare">
+          <img src={fileURL(out)} alt="" />
+          <img className="before" src={fileURL(input)} alt="" style={{ clipPath: `inset(0 ${100 - pos}% 0 0)` }} />
+          <span className="handle" style={{ left: `${pos}%` }} />
+        </div>
+        <input type="range" min="0" max="100" value={pos} onChange={(e) => setPos(Number(e.target.value))} aria-label={t('compare')} />
+        <div className="row"><small>{t('original')}</small><span className="grow" /><small>{t('result')}</small></div>
+      </div>
+    )
+  }
+  const flip = (next: boolean) => {
+    const v = video.current
+    if (v) resume.current = { time: v.currentTime, playing: !v.paused }
+    setOriginal(next)
+  }
+  return (
+    <div className="card">
+      <strong>{t('compare')}</strong>
+      <div className="segmented">
+        <button type="button" className={original ? 'primary' : ''} onClick={() => flip(true)}>{t('original')}</button>
+        <button type="button" className={original ? '' : 'primary'} onClick={() => flip(false)}>{t('result')}</button>
+      </div>
+      <video ref={video} src={fileURL(original ? input : out)} controls preload="metadata"
+        onLoadedMetadata={(e) => { e.currentTarget.currentTime = resume.current.time; if (resume.current.playing) e.currentTarget.play().catch(() => {}) }} />
     </div>
   )
 }
 
 export function JobDetail() {
   const { id = '' } = useParams()
-  const { t, lang, refreshModels, level } = useApp()
+  const { t, lang, refreshModels, level, setLevel } = useApp()
   const navigate = useNavigate()
   const [job, setJob] = useState<Job>()
   const [missing, setMissing] = useState('')
@@ -100,10 +224,16 @@ export function JobDetail() {
   }, [id, lang])
 
   const done = job && !['queued', 'running'].includes(job.status)
+  // The queue and what past runs cost, only while there is something to wait for.
+  const history = useApi<Job[]>('/api/jobs', job && !done ? 4000 : 0).data
+  const ahead = job?.status === 'queued' && history
+    ? history.filter((j) => j.status === 'running' || (j.status === 'queued' && j.created < job.created)).length : 0
+  const estimate = job && job.request.type === 'render' ? estimateRender(history, job.request.params) : 0
   useEffect(() => { if (done) refreshModels() }, [done, refreshModels])
 
   const reuse = () => {
     const { type, params, extra = [] } = job!.request
+    if (level === 'basic' && type !== 'enhance') setLevel('advanced') // the form with every parameter
     if (type === 'enhance') {
       const kind = +(params['up-height']?.[0] ?? 0) > 0 ? 'upscale' : 'interpolate'
       const keep = { input: params.input[0], height: params['up-height']?.[0] ?? '0', model: params['up-model']?.[0] ?? '7b', passes: params['up-passes']?.[0] ?? 'auto',
@@ -112,7 +242,7 @@ export function JobDetail() {
         crf: params.crf?.[0] ?? '16', preset: params.preset?.[0] ?? 'medium', keepAudio: params['keep-audio']?.[0] !== 'off', gpu: params.gpu?.[0] ?? '0' }
       setDraft(`enhance-${kind}`, keep)
       setDraft('tool', kind)
-      return navigate(`/${kind}`)
+      return navigate(level === 'basic' ? '/' : `/${kind}`)
     }
     const values = Object.fromEntries(Object.entries(params).filter(([k]) => k !== 'shots' && k !== 'guides')
       .map(([k, v]) => [k, ['ref', 'lora', 'quant', 'refmod'].includes(k) ? v : v[0]]))
@@ -122,6 +252,15 @@ export function JobDetail() {
     const page = type !== 'render' ? type : params.canvas ? 'inpaint' : 'generate'
     setDraft(page === 'generate' ? 'generate' : page, state)
     navigate(page === 'generate' ? '/' : `/${page}`)
+  }
+  const again = async () => {
+    const r = job!.request
+    try {
+      const next = await api<Job>('/api/jobs', 'POST', { type: r.type, params: { ...r.params, seed: ['-1'] }, extra: r.extra })
+      navigate(`/jobs/${next.id}`)
+    } catch (e) {
+      alert(errorText(e, lang))
+    }
   }
   const remove = async () => {
     if (!confirm(t('confirmDelete'))) return
@@ -160,15 +299,19 @@ export function JobDetail() {
               {job.started && ` · ${Math.max(0, (job.finished ?? Math.floor(Date.now() / 1000)) - job.started)}s`}
             </span>
             {!done && <button onClick={() => api(`/api/jobs/${id}/cancel`, 'POST')}>{t('cancel')}</button>}
-            {level !== 'basic' && <button onClick={reuse}>{t('reuse')}</button>}
+            {done && job.request.type === 'render' && !job.request.params.guides && <button className="primary" onClick={again}>{t('again')}</button>}
+            {done && <button onClick={reuse}>{t(level === 'basic' && job.request.type !== 'enhance' ? 'editAdvanced' : 'reuse')}</button>}
             {job.status !== 'running' && <button onClick={remove}>{t('delete')}</button>}
           </div>
+          {job.status === 'queued' && <p className="muted">{ahead > 0 ? t('ahead').replace('{n}', String(ahead)) : t('nextUp')}</p>}
+          {!done && estimate > 0 && <p className="muted">{t('estTotal')}: {duration(estimate, t)} · {t('estNote')}</p>}
           {job.status === 'running' && <progress max="100" value={job.progress} />}
           {job.error && <pre className="error">{job.error}</pre>}
           {job.command && level === 'expert' && <pre className="command">{job.command.join(' ')}</pre>}
           {job.executor === 'resident' && <p className="muted">{t('residentNote')}</p>}
         </div>
       )}
+      {job && <Compare job={job} />}
       {job && <Recipe job={job} />}
       <div className="card" hidden={job?.executor === 'resident'}>
         <strong>{t('terminal')}</strong>
