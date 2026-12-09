@@ -95,6 +95,8 @@ type State = {
   copies?: string // versions to make of each job
   multi?: boolean // the prompt box holds one idea per line
   moreFirst?: string[] // further first frames for image-to-video
+  refNotes?: string[] // who or what each reference picture is, parallel to refs
+  voiceNote?: string // who speaks with the voice sample
 }
 const initial: State = {
   feature: 't2v', prompt: '', first: '', last: '', refs: [''], video: '', character: '', who: '',
@@ -176,7 +178,20 @@ export function Create() {
 
   // A voice reference joins the pictures as <Audio 1>; the model speaks with it instead of playing it.
   const voice = f === 'ref2va' && s.sound === 'voice'
-  const refs = f === 'ref2va' ? [...s.refs.filter(Boolean), ...(voice && s.audio ? [s.audio] : [])] : f === 'remake' ? [s.video, s.character].filter(Boolean) : []
+  // One list of path and note, so the two can never drift apart.
+  const refPairs = f === 'ref2va'
+    ? [...s.refs.flatMap((r, i) => (r ? [{ path: r, note: (s.refNotes?.[i] ?? '').trim() }] : [])), ...(voice && s.audio ? [{ path: s.audio, note: (s.voiceNote ?? '').trim() }] : [])]
+    : []
+  const refs = f === 'ref2va' ? refPairs.map((r) => r.path) : f === 'remake' ? [s.video, s.character].filter(Boolean) : []
+  // tela numbers pictures after the empty slots are dropped, so the labels must too.
+  const picNo = s.refs.map((r, i) => (r ? s.refs.slice(0, i + 1).filter(Boolean).length : 0))
+  // What the user says each reference is, in tela's order (pictures, then the voice). Only the prompt assistant reads it:
+  // a finished H3 prompt has fixed sections, where each picture is tied to its subject by subject_definitions.
+  const refNotes = refPairs.map((r) => r.note)
+  const unused = f === 'ref2va' && !!s.prompt.trim()
+    ? [...(voice && s.audio && !/audio\s*1|音频\s*1|声音\s*1|音色/i.test(s.prompt) ? ['<Audio 1>'] : []),
+      ...s.refs.flatMap((r, i) => (r && refs.length > 1 && !new RegExp(`(picture|image|photo)\\s*${picNo[i]}\\b|图\\s*${picNo[i]}|第\\s*${picNo[i]}\\s*[张个幅]`, 'i').test(s.prompt) ? [`<Picture ${picNo[i]}>`] : []))]
+    : []
   const first = f === 'i2v' || f === 'fl2va' || avatar ? s.first : ''
   const last = f === 'fl2va' ? s.last : ''
   const needAssets =
@@ -285,12 +300,19 @@ export function Create() {
           <>
             <div className="grid">
               {s.refs.map((r, i) => (
-                <Asset key={i} label={`<Picture ${i + 1}>`} accept="image" value={r} onChange={(v) => setState((old) => ({ ...old, refs: old.refs.map((x, j) => (i === j ? v : x)) }))} />
+                <div className="field" key={i}>
+                  <Asset label={r ? `<Picture ${picNo[i]}>` : t('emptySlot')} accept="image" value={r} onChange={(v) => setState((old) => ({ ...old, refs: old.refs.map((x, j) => (i === j ? v : x)), refNotes: (old.refNotes ?? []).map((n, j) => (i === j && !v ? '' : n)) }))} />
+                  {r && <input value={s.refNotes?.[i] ?? ''} placeholder={t('refNoteHint')} onChange={(e) => setState((old) => { const n = [...(old.refNotes ?? [])]; n[i] = e.target.value; return { ...old, refNotes: n } })} />}
+                </div>
               ))}
             </div>
             <div className="row">
               {s.refs.length < 4 && <button type="button" onClick={() => set({ refs: [...s.refs, ''] })}>+ {t('add')}</button>}
-              {s.refs.length > 1 && <button type="button" onClick={() => set({ refs: s.refs.slice(0, -1) })}>{t('remove')}</button>}
+              {s.refs.length > 1 && <button type="button" onClick={() => {
+                const at = s.refs.lastIndexOf('') // an empty slot goes before a filled one
+                const gone = at >= 0 ? at : s.refs.length - 1
+                set({ refs: s.refs.filter((_, j) => j !== gone), refNotes: (s.refNotes ?? []).filter((_, j) => j !== gone) })
+              }}>{t('remove')}</button>}
             </div>
           </>
         )}
@@ -315,9 +337,10 @@ export function Create() {
         <label className="field">{t(avatar ? 'actingPrompt' : s.multi ? 'ideasPrompt' : 'prompt')}
           <textarea rows={avatar ? 3 : 6} placeholder={f === 'remake' || avatar ? t('optional') : t(s.multi ? 'ideasHint' : 'ideaHint')} value={s.prompt} onChange={(e) => set({ prompt: e.target.value })} />
         </label>
+        {unused.length > 0 && <p className="warn">{t('unusedRefs').replace('{list}', unused.join(' '))}</p>}
         {!still && !avatar && !s.multi && (
           <PromptAssistant key={f} simple={{ mode: promptModes[f], idea: s.prompt }} blocked={needAssets}
-            inputs={{ refs, firstFrame: first, lastFrame: last, seconds: f === 'remake' ? videoSeconds || undefined : frames / 24 }} onUse={(prompt, seconds) => set(f === 'remake' || !(seconds > 0) ? { prompt } : { prompt, seconds: String(seconds) })} />
+            inputs={{ refs, refNotes, firstFrame: first, lastFrame: last, seconds: f === 'remake' ? videoSeconds || undefined : frames / 24 }} onUse={(prompt, seconds) => set(f === 'remake' || !(seconds > 0) ? { prompt } : { prompt, seconds: String(seconds) })} />
         )}
         {f !== 'remake' && !custom && <Choices label={t('ratio')} options={ratios} value={s.ratio} onChange={(ratio) => set({ ratio })} />}
         {still ? (
@@ -357,7 +380,8 @@ export function Create() {
             {s.sound === 'file' && <Asset label={t('soundFile')} accept="audio,video" value={s.audio} onChange={(audio) => set({ audio })} />}
             {voice && (
               <>
-                <Asset label={t('voiceRef')} accept="audio" value={s.audio} onChange={(audio) => set({ audio })} />
+                <Asset label={t('voiceRef')} accept="audio" value={s.audio} onChange={(audio) => set({ audio, voiceNote: '' })} />
+                {s.audio && <input value={s.voiceNote ?? ''} placeholder={t('voiceWhoHint')} onChange={(e) => set({ voiceNote: e.target.value })} />}
                 <small>{t('voiceNote')}</small>
               </>
             )}

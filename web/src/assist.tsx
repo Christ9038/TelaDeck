@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api, errorText, useApi, useApp } from './lib'
 
-export type AssistInputs = { refs?: string[]; refmods?: string[]; firstFrame?: string; lastFrame?: string; seconds?: number }
+export type AssistInputs = { refs?: string[]; refNotes?: string[]; refmods?: string[]; firstFrame?: string; lastFrame?: string; seconds?: number }
 type Profile = { name: string; format: string; baseURL: string; model: string; maxTokens: number; vision: boolean; apiKey?: string; hasKey?: boolean; clearKey?: boolean }
 type Profiles = { default: string; profiles: Profile[] }
 type SkillStatus = { installed: boolean; missing: string[]; license: string; source: string }
@@ -59,7 +59,7 @@ function Dialog({ inputs, simple, onUse, onClose }: Omit<Props, 'blocked'> & { o
         method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           profile, mode, idea, seconds: Number(seconds), previous, feedback: revise ? feedback : '',
-          refs: (inputs.refs ?? []).filter(Boolean), refmods: (inputs.refmods ?? []).filter(Boolean),
+          refs: (inputs.refs ?? []).filter(Boolean), refNotes: (inputs.refs ?? []).flatMap((r, i) => (r ? [inputs.refNotes?.[i] ?? ''] : [])), refmods: (inputs.refmods ?? []).filter(Boolean),
           firstFrame: inputs.firstFrame, lastFrame: inputs.lastFrame,
         }),
       })

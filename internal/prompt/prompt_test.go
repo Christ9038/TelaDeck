@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -166,5 +167,42 @@ func TestSkillIsPinned(t *testing.T) {
 	os.Remove(s.path("SKILL.md"))
 	if s.Import([]byte("other")) == nil || s.Import([]byte(content)) != nil || !s.Status().Installed {
 		t.Error("import")
+	}
+}
+
+func TestUserMessageCarriesRefNotes(t *testing.T) {
+	dir := t.TempDir()
+	cfg := &config.Config{DataDir: dir, Roots: []string{dir}}
+	for _, n := range []string{"a.png", "b.png", "v.wav"} {
+		os.WriteFile(filepath.Join(dir, n), []byte("x"), 0o600)
+	}
+	r := Request{Idea: "x", Seconds: 5, Refs: []string{filepath.Join(dir, "a.png"), filepath.Join(dir, "b.png"), filepath.Join(dir, "v.wav")},
+		RefNotes: []string{"the man", "close-up of the man's hand", "the woman's voice"}}
+	p, err := newPlan(cfg, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := p.user(r, nil)
+	for _, want := range []string{"<Picture 2>: image", "The user says: close-up of the man's hand", "<Audio 1>: audio", "The user says: the woman's voice"} {
+		if !strings.Contains(u, want) {
+			t.Errorf("missing %q in\n%s", want, u)
+		}
+	}
+}
+
+func TestRefNoteStaysWithItsAsset(t *testing.T) {
+	dir := t.TempDir()
+	cfg, err := config.New(dir, "tela", []string{dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(dir, "a.png"), []byte("x"), 0o600)
+	r := Request{Idea: "x", Seconds: 5, Refs: []string{filepath.Join(dir, "a.png"), "none"}, RefNotes: []string{"the man", "the woman"}}
+	p, err := newPlan(cfg, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u := p.user(r, nil); !strings.Contains(u, "The user says: the man") || strings.Contains(u, "the woman") {
+		t.Errorf("note moved to the wrong asset:\n%s", u)
 	}
 }

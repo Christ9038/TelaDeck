@@ -47,6 +47,7 @@ button.x { padding: 2px 9px; }
 .thumb { height: 48px; border-radius: 4px; }
 .actions { position: sticky; bottom: 0; background: var(--bg); padding: 10px 0; display: flex; gap: 8px; }
 .error { color: #d4473a; white-space: pre-wrap; }
+.warn { color: #b7791f; margin: 0; font-size: 13px; }
 pre { background: var(--bg); border-radius: 6px; padding: 10px; overflow: auto; max-height: 360px; white-space: pre-wrap; word-break: break-all; font-size: 12px; }
 table { width: 100%; border-collapse: collapse; }
 td { border-top: 1px solid var(--line); padding: 6px 8px 6px 0; vertical-align: top; word-break: break-all; }

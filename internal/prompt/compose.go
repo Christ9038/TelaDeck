@@ -32,7 +32,8 @@ type Request struct {
 	Mode       string   `json:"mode"` // "" detects it
 	Idea       string   `json:"idea"`
 	Seconds    float64  `json:"seconds"`
-	Refs       []string `json:"refs"` // "path[:suffix...]" in tela's order
+	Refs       []string `json:"refs"`     // "path[:suffix...]" in tela's order
+	RefNotes   []string `json:"refNotes"` // what the user says each of Refs is, same order
 	RefMods    []string `json:"refmods"`
 	FirstFrame string   `json:"firstFrame"`
 	LastFrame  string   `json:"lastFrame"`
@@ -58,7 +59,7 @@ func DetectMode(r Request) string {
 }
 
 type asset struct {
-	label, path, kind string
+	label, path, kind, note string
 }
 
 // Plan is everything derived from a request before calling the model.
@@ -95,20 +96,31 @@ func newPlan(c *config.Config, r Request) (Plan, error) {
 		if err != nil {
 			return err
 		}
-		p.assets = append(p.assets, asset{label, clean, schema.MediaKind(clean)})
+		p.assets = append(p.assets, asset{label: label, path: clean, kind: schema.MediaKind(clean)})
 		return nil
 	}
 	if p.Mode == Ref2VA {
 		names := map[string]string{"image": "Picture", "video": "Video", "audio": "Audio"}
-		for _, ref := range r.Refs {
+		for i, ref := range r.Refs {
 			path, _, _ := strings.Cut(ref, ":")
 			name := names[schema.MediaKind(path)]
 			if name == "" {
 				continue
 			}
-			p.counts[name]++
-			if err := add(fmt.Sprintf("<%s %d>", name, p.counts[name]), path); err != nil {
+			before := len(p.assets)
+			if err := add(fmt.Sprintf("<%s %d>", name, p.counts[name]+1), path); err != nil {
 				return p, err
+			}
+			if len(p.assets) > before {
+				p.counts[name]++ // an unset value takes no number
+			}
+			// add skips unset values, so the note goes only to an asset this ref made.
+			if i < len(r.RefNotes) && len(p.assets) > before {
+				note := []rune(strings.Join(strings.Fields(r.RefNotes[i]), " "))
+				if len(note) > 300 {
+					note = note[:300]
+				}
+				p.assets[len(p.assets)-1].note = string(note)
 			}
 		}
 		// A reference video's soundtrack may be given its own audio label.
@@ -147,13 +159,17 @@ func (p Plan) user(r Request, attached map[string]bool) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Mode: %s\nTarget video duration: %.2f seconds\n", modeNames[p.Mode], p.Seconds)
 	if len(p.assets) > 0 || len(p.refmods) > 0 {
-		b.WriteString("\nReference assets, in the order the generator numbers them:\n")
+		b.WriteString("\nReference assets, in the order the generator numbers them. Where the user says what an asset is or who it belongs to, follow that in subject_definitions, and never attach a reference to a different subject:\n")
 		for _, a := range p.assets {
 			note := "not shown to you; rely on the request"
 			if attached[a.label] {
 				note = "attached"
 			}
 			fmt.Fprintf(&b, "- %s: %s (%s)\n", a.label, a.kind, note)
+			if a.note != "" {
+				// The user's own word on who or what this is; the model cannot tell a close-up's owner, or hear a voice.
+				fmt.Fprintf(&b, "  The user says: %s\n", a.note)
+			}
 		}
 		for _, m := range p.refmods {
 			name, _, _ := strings.Cut(m, ":")
