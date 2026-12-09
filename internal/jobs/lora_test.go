@@ -131,4 +131,38 @@ func TestFixLoras(t *testing.T) {
 	if again["lora"][2] != out["lora"][2] {
 		t.Fatalf("copy not reused: %q", again["lora"][2])
 	}
+
+	// A tela with the rewritten loader gets every file as it is.
+	c.TelaBin = fakeTela(t, 0)
+	same, notes, err := fixLoras(c, p)
+	if err != nil || notes != nil || !slices.Equal(same["lora"], p["lora"]) {
+		t.Fatalf("new tela: lora = %q, notes = %q, err = %v", same["lora"], notes, err)
+	}
+}
+
+// fakeTela writes a stand-in binary, holding the rewritten loader's log text at
+// offset at when at >= 0.
+func fakeTela(t *testing.T, at int) string {
+	t.Helper()
+	b := bytes.Repeat([]byte{0x7f}, 3<<20)
+	if at >= 0 {
+		copy(b[at:], loraMarker)
+	}
+	path := filepath.Join(t.TempDir(), "tela")
+	if err := os.WriteFile(path, b, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestAppliesAnyLora(t *testing.T) {
+	// Across the first read's end, at the start, at the end, and nowhere.
+	for _, at := range []int{1<<20 + len(loraMarker) - 5, 0, 3<<20 - len(loraMarker), -1} {
+		if got := appliesAnyLora(fakeTela(t, at)); got != (at >= 0) {
+			t.Errorf("marker at %d: got %v", at, got)
+		}
+	}
+	if appliesAnyLora(filepath.Join(t.TempDir(), "missing")) {
+		t.Error("a missing binary counts as the new loader")
+	}
 }

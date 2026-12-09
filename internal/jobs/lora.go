@@ -9,17 +9,20 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 
 	"teladeck/internal/config"
 	"teladeck/internal/schema"
 )
 
-// tela applies LoRAs only to the DiT's attention and MLP linears, and refuses a
-// whole file when any layer has no such target. Community LoRAs trained with
+// tela before its LoRA rewrite (sfumato-ai/tela#219, after 0.5.18) applies
+// LoRAs only to the DiT's attention and MLP linears, and refuses a whole file
+// when any layer has no such target. Community LoRAs trained with
 // ComfyUI-style tools often also carry layers on H3's patch, output and AdaLN
 // projections. Those are real weights of the model that tela cannot patch, so
 // they are dropped from a cached copy. Anything else, such as distillation
@@ -205,7 +208,7 @@ func usableLora(c *config.Config, path string) (string, []string, error) {
 // accepts. It returns the new params and a note for the log per changed file.
 func fixLoras(c *config.Config, p schema.Params) (schema.Params, []string, error) {
 	values := p["lora"]
-	if len(values) == 0 {
+	if len(values) == 0 || appliesAnyLora(c.TelaBin) {
 		return p, nil, nil
 	}
 	var notes []string
@@ -243,4 +246,59 @@ func fixLoras(c *config.Config, p schema.Params) (schema.Params, []string, error
 	}
 	out["lora"] = fixed
 	return out, notes, nil
+}
+
+// loraMarker is logged only by tela's rewritten LoRA loader, which patches every
+// H3 linear and skips with a warning what it cannot match instead of failing.
+// Builds of main between 0.5.18 and the next release report 0.5.18, so the
+// version alone cannot tell the two loaders apart.
+var loraMarker = []byte("unmatched tensor(s)")
+
+var loraProbe struct {
+	sync.Mutex
+	key  string
+	full bool
+}
+
+// appliesAnyLora reports whether the tela binary at bin takes community LoRAs
+// as they are. An unreadable binary counts as the older loader.
+func appliesAnyLora(bin string) bool {
+	if !filepath.IsAbs(bin) {
+		var err error
+		if bin, err = exec.LookPath(bin); err != nil {
+			return false
+		}
+	}
+	st, err := os.Stat(bin)
+	if err != nil {
+		return false
+	}
+	key := fmt.Sprintf("%s\x00%d\x00%d", bin, st.Size(), st.ModTime().UnixNano())
+	loraProbe.Lock()
+	defer loraProbe.Unlock()
+	if loraProbe.key != key {
+		loraProbe.key, loraProbe.full = key, fileContains(bin, loraMarker)
+	}
+	return loraProbe.full
+}
+
+// fileContains scans path for needle without reading it all at once.
+func fileContains(path string, needle []byte) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	buf := make([]byte, 1<<20+len(needle))
+	keep := 0
+	for {
+		n, err := io.ReadFull(f, buf[keep:])
+		if bytes.Contains(buf[:keep+n], needle) {
+			return true
+		}
+		if err != nil {
+			return false
+		}
+		keep = copy(buf, buf[keep+n-len(needle)+1:keep+n])
+	}
 }
