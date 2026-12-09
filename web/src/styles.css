@@ -52,11 +52,11 @@ td { border-top: 1px solid var(--line); padding: 6px 8px 6px 0; vertical-align: 
 progress { width: 100%; accent-color: var(--accent); }
 .modal { position: fixed; inset: 0; background: #0008; display: grid; place-items: center; z-index: 10; }
 .panel { background: var(--card); border-radius: 10px; padding: 14px; width: min(800px, 94vw); max-height: 85vh; overflow: auto; }
-.files { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 8px 0; }
+.files { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; margin: 8px 0; }
 .file { position: relative; }
-.file .pick { width: 100%; height: 130px; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden; }
-.file .pick img { max-height: 70px; max-width: 100%; }
-.file .pick span:not(.icon) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.file .pick { width: 100%; height: 160px; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden; }
+.file .pick img, .file .pick video { height: 100px; max-width: 100%; object-fit: contain; }
+.file .pick span:not(.icon) { max-width: 100%; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 12px; white-space: normal; text-align: center; }
 .file .x { position: absolute; top: 4px; right: 4px; }
 .icon { font-size: 34px; }
 .paint { position: relative; display: inline-block; max-width: 100%; }

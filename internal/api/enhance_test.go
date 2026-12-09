@@ -324,3 +324,18 @@ func TestEnhanceProbeDescribesASource(t *testing.T) {
 		t.Errorf("outside the allowed folders: %d", code)
 	}
 }
+
+func TestVideoThumbnail(t *testing.T) {
+	e := setupEnhance(t)
+	code, body := e.do("GET", "/api/thumb?path="+url.QueryEscape(e.input), "", nil)
+	if code != 200 || len(body) < 4 || body[0] != 0xff || body[1] != 0xd8 {
+		t.Fatalf("thumbnail: %d, %d bytes", code, len(body))
+	}
+	if code, _ := e.do("GET", "/api/thumb?path="+url.QueryEscape("/etc/passwd"), "", nil); code != 403 {
+		t.Errorf("outside the allowed folders: %d", code)
+	}
+	png := filepath.Join(t.TempDir(), "a.png")
+	if code, _ := e.do("GET", "/api/thumb?path="+url.QueryEscape(png), "", nil); code == 200 {
+		t.Error("a non-video was accepted")
+	}
+}

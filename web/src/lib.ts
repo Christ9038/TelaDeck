@@ -79,6 +79,7 @@ export async function uploadFiles(list: FileList | File[]) {
 
 export const fileURL = (path: string, download = false) =>
   `/api/file?path=${encodeURIComponent(path)}${download ? '&download=1' : ''}`
+export const thumbURL = (path: string) => `/api/thumb?path=${encodeURIComponent(path)}`
 export const kindOf = (path: string) => {
   const ext = path.split('.').pop()?.toLowerCase() ?? ''
   if (['png', 'jpg', 'jpeg', 'webp', 'bmp'].includes(ext)) return 'image'

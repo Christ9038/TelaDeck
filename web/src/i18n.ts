@@ -135,6 +135,8 @@ export const dict = {
   enhPresetHigh: ['High refresh · 120 fps', '高刷 · 120 fps'], enhPresetHighNote: ['For 120 Hz displays', '适合 120 Hz 屏幕'],
   enhStageExtract: ['Extracting frames', '拆帧'], enhStageUpscale: ['Upscaling', '放大'], enhStageInterpolate: ['Interpolating', '补帧'],
   enhStageEncode: ['Encoding', '合成'], enhPass: ['pass', '遍'], enhRun: ['batch', '批'],
+  generated: ['Generated', '已生成'], uploaded: ['Uploads', '上传'], folders: ['Folders', '目录'],
+  noResults: ['Nothing generated yet.', '还没有生成的内容。'],
   genParams: ['Generation parameters', '生成参数'], copyParams: ['Copy as JSON', '复制为 JSON'], saveParams: ['Save as JSON', '保存为 JSON'], copied: ['Copied', '已复制'],
   paramsNote: ['The same parameters are stored inside the MP4 (comment tag) and PNG (teladeck text chunk) files.', '这些参数也写在成片文件里：MP4 的 comment 标签、PNG 的 teladeck 文本块。'],
   enhanceThis: ['Upscale / interpolate', '放大 / 补帧'],

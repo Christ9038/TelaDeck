@@ -1,45 +1,96 @@
 import { useEffect, useRef, useState } from 'react'
-import { baseName, bytes, errorText, fileURL, kindOf, quantSupported, uploadFiles, useApi, useApp, type Entry, type Field } from './lib'
+import { baseName, bytes, errorText, fileURL, kindOf, quantSupported, thumbURL, uploadFiles, useApi, useApp, type Entry, type Field, type Job } from './lib'
 
-/** Browses uploads and other allowed directories on the server. */
+/** A picture, or a video that shows its first frame and plays while hovered. */
+function Thumb({ path, kind }: { path: string; kind: string }) {
+  if (kind === 'image') return <img src={fileURL(path)} loading="lazy" alt="" />
+  if (kind === 'video') {
+    return (
+      <video poster={thumbURL(path)} preload="none" muted loop playsInline
+        onMouseEnter={(e) => {
+          const v = e.currentTarget
+          if (!v.src) v.src = fileURL(path)
+          v.play().catch(() => {})
+        }}
+        onMouseLeave={(e) => { e.currentTarget.pause(); e.currentTarget.currentTime = 0 }} />
+    )
+  }
+  return <span className="icon">{kind === 'audio' ? '🎵' : '📄'}</span>
+}
+
+type Tab = 'results' | 'uploads' | 'server'
+
+/** Browses finished results, uploads and other allowed directories on the server. */
 function Browser({ accept, onPick, onClose }: { accept?: string; onPick: (path: string) => void; onClose: () => void }) {
-  const { t, system } = useApp()
+  const { t, system, lang } = useApp()
+  const wanted = accept?.split(',')
+  const jobs = useApi<Job[]>('/api/jobs')
+  // Everything finished and of a wanted kind, newest first.
+  const results = (jobs.data ?? []).filter((j) => j.status === 'completed').sort((a, b) => b.created - a.created)
+    .flatMap((j) => j.outputs.filter((o) => !wanted || wanted.includes(kindOf(o))).map((o) => ({ path: o, kind: kindOf(o), note: j.request.params.prompt?.[0] ?? (j.request.params.input?.[0] ? `↳ ${baseName(j.request.params.input[0])}` : '') })))
+    .slice(0, 60)
+  const [tab, setTab] = useState<Tab | ''>('')
+  const shown: Tab = tab || (results.length || !jobs.data ? 'results' : 'uploads')
   const [dir, setDir] = useState(system.uploads)
   const { data, error, reload } = useApi<{ dir: string; entries: Entry[] }>(`/api/files?dir=${encodeURIComponent(dir)}`)
-  const { lang } = useApp()
-  const wanted = accept?.split(',')
   const entries = data?.entries.filter((e) => e.dir || !wanted || wanted.includes(e.kind)) ?? []
   const remove = async (path: string) => {
     if (!confirm(t('confirmDelete'))) return
     await fetch(`/api/files?path=${encodeURIComponent(path)}`, { method: 'DELETE' })
     reload()
   }
+  const go = (next: Tab, to?: string) => { setTab(next); if (to) setDir(to) }
   return (
     <div className="modal" onClick={onClose}>
       <div className="panel" onClick={(e) => e.stopPropagation()}>
-        <div className="row">
-          <select value="" onChange={(e) => setDir(e.target.value)}>
-            <option value="">{dir}</option>
-            {system.roots.map((r, i) => <option key={i} value={r}>{r}</option>)}
-          </select>
-          <button type="button" onClick={() => setDir(dir.replace(/\/[^/]+$/, '') || '/')}>{t('up')}</button>
+        <div className="row wrap">
+          <div className="segmented grow">
+            <button type="button" className={shown === 'results' ? 'primary' : ''} onClick={() => go('results')}>{t('generated')}</button>
+            <button type="button" className={shown === 'uploads' ? 'primary' : ''} onClick={() => go('uploads', system.uploads)}>{t('uploaded')}</button>
+            <button type="button" className={shown === 'server' ? 'primary' : ''} onClick={() => go('server')}>{t('folders')}</button>
+          </div>
           <button type="button" onClick={onClose}>{t('close')}</button>
         </div>
-        {error ? <p className="error">{errorText(error, lang)}</p> : null}
-        <div className="files">
-          {entries.map((e) => (
-            <div className="file" key={e.path}>
-              <button type="button" className="pick" onClick={() => (e.dir ? setDir(e.path) : onPick(e.path))}>
-                {e.kind === 'image' ? <img src={fileURL(e.path)} loading="lazy" alt="" /> : <span className="icon">{e.dir ? '📁' : e.kind === 'video' ? '🎬' : e.kind === 'audio' ? '🎵' : '📄'}</span>}
-                <span>{e.name}</span>
-                {!e.dir && <small>{bytes(e.size)}</small>}
-              </button>
-              {dir === system.uploads && !e.dir && <button type="button" className="x" title={t('delete')} onClick={() => remove(e.path)}>×</button>}
+        {shown === 'results' ? (
+          <div className="files">
+            {results.map((r) => (
+              <div className="file" key={r.path}>
+                <button type="button" className="pick" title={r.note} onClick={() => onPick(r.path)}>
+                  <Thumb path={r.path} kind={r.kind} />
+                  <span>{r.note || baseName(r.path)}</span>
+                </button>
+              </div>
+            ))}
+            {!results.length && <p className="muted">{t('noResults')}</p>}
+          </div>
+        ) : (
+          <>
+            {shown === 'server' && (
+              <div className="row">
+                <select value="" onChange={(e) => setDir(e.target.value)}>
+                  <option value="">{dir}</option>
+                  {system.roots.map((r, i) => <option key={i} value={r}>{r}</option>)}
+                </select>
+                <button type="button" onClick={() => setDir(dir.replace(/\/[^/]+$/, '') || '/')}>{t('up')}</button>
+              </div>
+            )}
+            {error ? <p className="error">{errorText(error, lang)}</p> : null}
+            <div className="files">
+              {entries.map((e) => (
+                <div className="file" key={e.path}>
+                  <button type="button" className="pick" onClick={() => (e.dir ? go('server', e.path) : onPick(e.path))}>
+                    {e.dir ? <span className="icon">📁</span> : <Thumb path={e.path} kind={e.kind} />}
+                    <span>{e.name}</span>
+                    {!e.dir && <small>{bytes(e.size)}</small>}
+                  </button>
+                  {dir === system.uploads && !e.dir && <button type="button" className="x" title={t('delete')} onClick={() => remove(e.path)}>×</button>}
+                </div>
+              ))}
+              {!entries.length && !error && <p className="muted">{t('empty')}</p>}
             </div>
-          ))}
-          {!entries.length && !error && <p className="muted">{t('empty')}</p>}
-        </div>
-        {dir !== system.uploads && <button type="button" onClick={() => onPick(dir)}>{t('choose')} {baseName(dir)}/</button>}
+            {shown === 'server' && dir !== system.uploads && <button type="button" onClick={() => onPick(dir)}>{t('choose')} {baseName(dir)}/</button>}
+          </>
+        )}
       </div>
     </div>
   )

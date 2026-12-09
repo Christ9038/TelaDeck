@@ -123,6 +123,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("DELETE /api/jobs/{id}", s.deleteJob)
 	m.HandleFunc("GET /api/events", s.events)
 
+	m.HandleFunc("GET /api/thumb", s.thumb)
 	m.HandleFunc("GET /api/files", s.listFiles)
 	m.HandleFunc("POST /api/files", s.upload)
 	m.HandleFunc("DELETE /api/files", s.deleteFile)
