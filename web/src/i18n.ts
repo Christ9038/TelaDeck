@@ -135,6 +135,8 @@ export const dict = {
   enhPresetHigh: ['High refresh · 120 fps', '高刷 · 120 fps'], enhPresetHighNote: ['For 120 Hz displays', '适合 120 Hz 屏幕'],
   enhStageExtract: ['Extracting frames', '拆帧'], enhStageUpscale: ['Upscaling', '放大'], enhStageInterpolate: ['Interpolating', '补帧'],
   enhStageEncode: ['Encoding', '合成'], enhPass: ['pass', '遍'], enhRun: ['batch', '批'],
+  soundVoice: ['Voice reference', '声音参考'], voiceRef: ['Voice sample <Audio 1>', '声音样本 <Audio 1>'],
+  voiceNote: ['The character speaks with this voice instead of the file playing as the soundtrack. Say who speaks in the prompt, e.g. “the woman in <Picture 1> speaks with the voice of <Audio 1>”; the prompt assistant writes this for you.', '角色会用这段声音说话，而不是把文件直接当配音播放。提示词里要写明谁用这个声音，例如“<Picture 1> 里的女人用 <Audio 1> 的声音说话”；用提示词助手会自动写好。'],
   swapWho: ['Who to replace (optional)', '替换哪一位（可不填）'],
   swapWhoHint: ['e.g. the woman in the red dress on the left', '例如：the woman in the red dress on the left'],
   swapWhoNote: ['Fill this in when the video has more than one person; the others stay as they are. Describe the person in English, by clothing, position or what they do. Ignored if you write a prompt below.', '视频里有多个人时请填写，其余的人保持不变。用英文按衣着、位置或动作描述这个人。下面写了提示词时，这里不生效。'],

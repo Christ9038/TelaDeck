@@ -88,7 +88,7 @@ export function FeatureModels() {
 type State = {
   feature: Feature; prompt: string; first: string; last: string; refs: string[]; video: string; character: string; who: string
   ratio: string; quality: Quality | 'custom'; image: ImageSize | 'custom'; width: string; height: string
-  seconds: string; sound: 'auto' | 'none' | 'file'; audio: string; fixed: boolean; seed: string; steps: string // '' keeps the feature's own
+  seconds: string; sound: 'auto' | 'none' | 'file' | 'voice'; audio: string; fixed: boolean; seed: string; steps: string // '' keeps the feature's own
   extraLoras?: { name: string; strength: string }[] // stacked on the feature's own LoRAs
   noTurbo?: boolean // Ref2VA on the base model, without the speed-up LoRA
 }
@@ -167,7 +167,9 @@ export function Create() {
   const { values: preset, missing } = resolve(f, models.installed, models.source, large, plain)
   const badSize = custom && !(width > 0 && height > 0 && width % 32 === 0 && height % 32 === 0)
 
-  const refs = f === 'ref2va' ? s.refs.filter(Boolean) : f === 'remake' ? [s.video, s.character].filter(Boolean) : []
+  // A voice reference joins the pictures as <Audio 1>; the model speaks with it instead of playing it.
+  const voice = f === 'ref2va' && s.sound === 'voice'
+  const refs = f === 'ref2va' ? [...s.refs.filter(Boolean), ...(voice && s.audio ? [s.audio] : [])] : f === 'remake' ? [s.video, s.character].filter(Boolean) : []
   const first = f === 'i2v' || f === 'fl2va' || avatar ? s.first : ''
   const last = f === 'fl2va' ? s.last : ''
   const needAssets =
@@ -178,7 +180,7 @@ export function Create() {
     needAssets ? needAssets
         : f !== 'remake' && !avatar && !s.prompt.trim() ? t('needPrompt') : badSize ? t('needSize')
           : avatar ? (speech ? '' : t('readingAudio'))
-            : !still && f !== 'remake' && !(Number(s.seconds) > 0) ? t('needSeconds') : s.sound === 'file' && !still && !s.audio ? t('needAudio') : ''
+            : !still && f !== 'remake' && !(Number(s.seconds) > 0) ? t('needSeconds') : (s.sound === 'file' || voice) && !still && !s.audio ? t('needAudio') : ''
 
   const values = (): Values => {
     // A step count of one's own replaces the preset's fixed schedule.
@@ -194,6 +196,7 @@ export function Create() {
     seed: s.fixed ? s.seed : '-1',
     ...(!still && f !== 'remake' && { frames: String(frames) }),
     ...(!still && !avatar && s.sound === 'none' && { audio: 'none' }),
+    ...(!still && voice && { audio: 'generate' }),
     ...(!still && (avatar || s.sound === 'file') && { audio: s.audio }),
     ...(first && { 'first-frame': first }),
     ...(last && { 'last-frame': last }),
@@ -319,9 +322,15 @@ export function Create() {
         {f === 'remake' && <p className="muted">{t('remakeLength')}</p>}
         {!still && !avatar && (
           <>
-            <Choices label={t('sound')} options={['auto', 'none', 'file'] as const} value={s.sound} onChange={(sound) => set({ sound })}
-              name={(v) => t(v === 'auto' ? (f === 'remake' ? 'soundOriginal' : 'soundAuto') : v === 'none' ? 'soundNone' : 'soundFile')} />
+            <Choices label={t('sound')} options={f === 'ref2va' ? ['auto', 'none', 'file', 'voice'] as const : ['auto', 'none', 'file'] as const} value={s.sound} onChange={(sound) => set({ sound })}
+              name={(v) => t(v === 'auto' ? (f === 'remake' ? 'soundOriginal' : 'soundAuto') : v === 'none' ? 'soundNone' : v === 'voice' ? 'soundVoice' : 'soundFile')} />
             {s.sound === 'file' && <Asset label={t('soundFile')} accept="audio,video" value={s.audio} onChange={(audio) => set({ audio })} />}
+            {voice && (
+              <>
+                <Asset label={t('voiceRef')} accept="audio" value={s.audio} onChange={(audio) => set({ audio })} />
+                <small>{t('voiceNote')}</small>
+              </>
+            )}
           </>
         )}
         <div className="field">
