@@ -2,6 +2,7 @@ import { StrictMode, useCallback, useEffect, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, NavLink, Route, Routes, useNavigate } from 'react-router-dom'
 import { Batch, Generate, Inpaint, Quantize, RefMod, Storyboard } from './create'
+import { Enhance } from './enhance'
 import { initialLang, type Key, type Lang } from './i18n'
 import { api, Ctx, errorText, levels, translate, useApp, type Level, type ModelFile, type Schema, type System } from './lib'
 import { JobDetail, Jobs, Models, Service, SystemPage } from './manage'
@@ -13,6 +14,7 @@ type Page = [path: string, key: Key, element: React.ReactNode, from?: Level]
 const pages: Page[] = [
   ['/inpaint', 'inpaint', <Inpaint />, 'advanced'], ['/storyboard', 'storyboard', <Storyboard />, 'advanced'],
   ['/batch', 'batch', <Batch />, 'advanced'], ['/refmod', 'refmod', <RefMod />, 'advanced'], ['/quantize', 'quantize', <Quantize />, 'expert'],
+  ['/upscale', 'upscale', <Enhance kind="upscale" />, 'advanced'], ['/interpolate', 'interpolate', <Enhance kind="interpolate" />, 'advanced'],
   ['/jobs', 'jobs', <Jobs />], ['/models', 'models', <Models />], ['/system', 'system', <SystemPage />], ['/service', 'service', <Service />, 'expert'],
 ]
 

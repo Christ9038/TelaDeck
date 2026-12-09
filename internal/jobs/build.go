@@ -13,7 +13,7 @@ import (
 
 // Request is what the UI and the compatibility API submit.
 type Request struct {
-	Type   string        `json:"type"` // render | refmod | quantize
+	Type   string        `json:"type"` // render | refmod | quantize | enhance
 	Params schema.Params `json:"params"`
 	Extra  []string      `json:"extra,omitempty"`
 }

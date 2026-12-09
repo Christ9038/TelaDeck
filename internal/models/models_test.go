@@ -1,12 +1,15 @@
 package models
 
 import (
+	"archive/zip"
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -103,5 +106,103 @@ func TestCatalog(t *testing.T) {
 			t.Errorf("bad or duplicate entry %s", it.ID)
 		}
 		seen[it.rel()] = true
+	}
+}
+
+func zipOf(t *testing.T, files map[string]string, exec string) []byte {
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for name, body := range files {
+		h := &zip.FileHeader{Name: name, Method: zip.Deflate}
+		if name == exec {
+			h.SetMode(0o755)
+		} else {
+			h.SetMode(0o644)
+		}
+		w, err := zw.CreateHeader(h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.Write([]byte(body))
+	}
+	zw.Close()
+	return buf.Bytes()
+}
+
+func TestProgramArchiveIsUnpackedIntoTools(t *testing.T) {
+	data := zipOf(t, map[string]string{"ubuntu/rife-ncnn-vulkan": "#!/bin/sh\n", "ubuntu/rife-v4.26/flownet.param": "p"}, "ubuntu/rife-ncnn-vulkan")
+	sum := sha256.Sum256(data)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.ServeContent(w, r, "f", time.Time{}, bytes.NewReader(data))
+	}))
+	defer srv.Close()
+	t.Setenv("TELA_MODELS", t.TempDir())
+	t.Setenv("COMFYUI_MODELS", "off")
+	cfg, err := config.New(t.TempDir(), "tela", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(cfg)
+	item := Item{ID: "rife", Repo: "x/rife", File: "ubuntu.zip", Dest: "rife", Tool: true, Unzip: true, Marker: "ubuntu/rife-ncnn-vulkan",
+		URL: srv.URL + "/ubuntu.zip", Size: int64(len(data)), SHA: hex.EncodeToString(sum[:])}
+	s.items = []Item{item}
+	if s.Catalog()[0].State != "missing" {
+		t.Fatal("should start missing")
+	}
+	// Whatever source is chosen, a program comes from its own address.
+	if err := s.Download("rife", ModelScope); err != nil {
+		t.Fatal(err)
+	}
+	if it := wait(t, s); it.State != "installed" {
+		t.Fatalf("%+v", it)
+	}
+	bin := filepath.Join(cfg.Tools(), "rife", "ubuntu", "rife-ncnn-vulkan")
+	if st, err := os.Stat(bin); err != nil || st.Mode()&0o111 == 0 {
+		t.Errorf("program not executable: %v %v", st, err)
+	}
+	if _, err := os.Stat(filepath.Join(cfg.Tools(), "rife", "ubuntu", "rife-v4.26", "flownet.param")); err != nil {
+		t.Error(err)
+	}
+	// The archive and the unpacking folder go away once the install is done.
+	for range 100 {
+		if _, err := os.Stat(s.target(item) + ".part"); err != nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	left, _ := filepath.Glob(filepath.Join(cfg.Tools(), "rife", "*"))
+	if len(left) != 1 || filepath.Base(left[0]) != "ubuntu" {
+		t.Errorf("leftovers in the tools folder: %v", left)
+	}
+	if cfg.Rife() != bin {
+		t.Errorf("config finds %q, want %q", cfg.Rife(), bin)
+	}
+}
+
+func TestArchiveCannotWriteOutsideItsFolder(t *testing.T) {
+	dir := t.TempDir()
+	bad := filepath.Join(dir, "bad.zip")
+	os.WriteFile(bad, zipOf(t, map[string]string{"../escape.txt": "x"}, ""), 0o644)
+	if err := unzip(bad, filepath.Join(dir, "out")); err == nil {
+		t.Error("accepted a path that leaves the folder")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "escape.txt")); err == nil {
+		t.Error("file escaped")
+	}
+}
+
+func TestSeedVR2WeightsAreInTheCatalog(t *testing.T) {
+	want := map[string]bool{"seedvr2_ema_vae_fp16.safetensors": true, "seedvr2_7b_int8_convrot.safetensors": true,
+		"seedvr2_7b_sharp_int8_convrot.safetensors": true, "seedvr2_3b_int8_convrot.safetensors": true}
+	for _, it := range catalog() {
+		if it.Set == "upscale" {
+			if !want[path.Base(it.File)] || it.MS == "" || it.Dest != "seedvr2" {
+				t.Errorf("unexpected upscale item %+v", it)
+			}
+			delete(want, path.Base(it.File))
+		}
+	}
+	if len(want) != 0 {
+		t.Errorf("missing from the catalog: %v", want)
 	}
 }

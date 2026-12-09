@@ -34,6 +34,7 @@ type Job struct {
 	Executor string   `json:"executor,omitempty"` // cli | resident
 	Progress int      `json:"progress"`
 	Step     int      `json:"step"`
+	Stage    string   `json:"stage,omitempty"` // enhance jobs: extract | upscale:pass/passes:run/runs | interpolate | encode
 	Steps    int      `json:"steps"`
 	Created  int64    `json:"created"`
 	Started  int64    `json:"started,omitempty"`
@@ -72,6 +73,9 @@ type Manager struct {
 	subs   map[chan Event]struct{}
 	wake   chan struct{}
 	seq    int
+
+	// Version is stamped into the notes carried by results.
+	Version string
 }
 
 func NewManager(cfg *config.Config, resident Executor) (*Manager, error) {
@@ -161,6 +165,7 @@ func (m *Manager) Submit(r Request, source string) (Job, error) {
 	if err := Validate(m.cfg, r); err != nil {
 		return Job{}, err
 	}
+	fixSeed(&r)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.seq++
@@ -296,7 +301,8 @@ func (m *Manager) execute(parent context.Context, id string) {
 		m.mu.Unlock()
 	}()
 
-	useResident := m.resident != nil && m.resident.Accepts(job.Request)
+	enhance := job.Request.Type == "enhance"
+	useResident := !enhance && m.resident != nil && m.resident.Accepts(job.Request)
 	started := false
 	m.update(id, true, func(j *Job) {
 		if j.Status != Queued {
@@ -321,13 +327,20 @@ func (m *Manager) execute(parent context.Context, id string) {
 		}
 	} else {
 		if m.resident != nil {
-			m.resident.Release()
+			m.resident.Release() // free the GPU for this job
 		}
-		err = m.runCLI(ctx, job, dir)
+		if enhance {
+			err = m.runEnhance(ctx, job, dir)
+		} else {
+			err = m.runCLI(ctx, job, dir)
+		}
 	}
 	outputs := collect(filepath.Join(dir, "out"))
+	if err == nil && ctx.Err() == nil {
+		m.embedRecipe(job, outputs)
+	}
 	m.update(id, true, func(j *Job) {
-		j.Outputs, j.Finished = outputs, time.Now().Unix()
+		j.Outputs, j.Finished, j.Stage = outputs, time.Now().Unix(), ""
 		switch {
 		case parent.Err() != nil:
 			j.Status, j.Error = Failed, "TelaDeck stopped"

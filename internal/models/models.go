@@ -2,6 +2,7 @@
 package models
 
 import (
+	"archive/zip"
 	"context"
 	"crypto/sha256"
 	_ "embed"
@@ -39,14 +40,20 @@ type Item struct {
 	Dest string `json:"dest"`
 	Set  string `json:"set"`
 	// MS is the ModelScope repository holding a byte-identical copy, if any.
-	MS    string `json:"ms,omitempty"`
-	Size  int64  `json:"size"`
-	SHA   string `json:"sha256"`
-	Keep  bool   `json:"keep,omitempty"` // keep the repo sub-folder under dest
-	State string `json:"state"`          // missing | partial | queued | downloading | verifying | installed | error
-	Done  int64  `json:"done"`
-	Total int64  `json:"total"`
-	Error string `json:"error,omitempty"`
+	MS   string `json:"ms,omitempty"`
+	Size int64  `json:"size"`
+	SHA  string `json:"sha256"`
+	Keep bool   `json:"keep,omitempty"` // keep the repo sub-folder under dest
+	// Programs rather than weights: fetched from URL into the tools folder, and
+	// unpacked there when Unzip is set. Marker is a file inside Dest that exists once installed.
+	Tool   bool   `json:"tool,omitempty"`
+	URL    string `json:"url,omitempty"`
+	Unzip  bool   `json:"unzip,omitempty"`
+	Marker string `json:"marker,omitempty"`
+	State  string `json:"state"` // missing | partial | queued | downloading | verifying | installed | error
+	Done   int64  `json:"done"`
+	Total  int64  `json:"total"`
+	Error  string `json:"error,omitempty"`
 }
 
 // Download sources.
@@ -123,7 +130,32 @@ func catalog() []Item {
 	return items
 }
 
-func (s *Store) target(it Item) string { return filepath.Join(s.cfg.ModelsDir(), it.rel()) }
+func (s *Store) base(it Item) string {
+	if it.Tool {
+		return s.cfg.Tools()
+	}
+	return s.cfg.ModelsDir()
+}
+
+func (s *Store) target(it Item) string { return filepath.Join(s.base(it), it.rel()) }
+
+// installed reports whether the item is in place, and its size.
+func (s *Store) installed(it Item) (int64, bool) {
+	if it.Tool {
+		if it.Marker != "" {
+			_, err := os.Stat(filepath.Join(s.base(it), it.Dest, it.Marker))
+			return it.Size, err == nil
+		}
+		st, err := os.Stat(s.target(it))
+		return it.Size, err == nil && !st.IsDir()
+	}
+	for _, root := range s.cfg.ModelRoots() {
+		if st, err := os.Stat(filepath.Join(root, it.rel())); err == nil {
+			return st.Size(), true
+		}
+	}
+	return 0, false
+}
 
 func (s *Store) Catalog() []Item {
 	items := append([]Item(nil), s.items...)
@@ -132,11 +164,8 @@ func (s *Store) Catalog() []Item {
 	for i := range items {
 		it := &items[i]
 		it.State = "missing"
-		for _, root := range s.cfg.ModelRoots() {
-			if st, err := os.Stat(filepath.Join(root, it.rel())); err == nil {
-				it.State, it.Done, it.Total = "installed", st.Size(), st.Size()
-				break
-			}
+		if size, ok := s.installed(*it); ok {
+			it.State, it.Done, it.Total = "installed", size, size
 		}
 		if it.State == "missing" {
 			if st, err := os.Stat(s.target(*it) + ".part"); err == nil {
@@ -161,6 +190,9 @@ func (s *Store) find(id string) (Item, error) {
 
 // url builds the download address of an item on a source.
 func (s *Store) url(it Item, source string) (string, error) {
+	if it.URL != "" {
+		return it.URL, nil // a program release: one address whatever the chosen source
+	}
 	env, base, repo, branch := "HF_ENDPOINT", "https://huggingface.co", it.Repo, "/resolve/main/"
 	switch source {
 	case "", HuggingFace:
@@ -267,7 +299,95 @@ func (s *Store) fetch(ctx context.Context, it Item, url string, isHF bool, p *pr
 		os.Remove(part)
 		return fmt.Errorf("checksum mismatch; the downloaded file was removed")
 	}
+	if it.Unzip {
+		defer os.Remove(part)
+		return install(part, filepath.Dir(dst))
+	}
 	return os.Rename(part, dst)
+}
+
+// install unpacks an archive beside its destination and moves the result into
+// place, so a half-unpacked program never looks installed.
+func install(archive, dir string) error {
+	tmp, err := os.MkdirTemp(dir, ".unpack-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	if err := unzip(archive, tmp); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(tmp)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		final := filepath.Join(dir, e.Name())
+		if err := os.RemoveAll(final); err != nil {
+			return err
+		}
+		if err := os.Rename(filepath.Join(tmp, e.Name()), final); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// unzip extracts an archive, refusing paths that leave dir. Files that were
+// executable in the archive stay so.
+func unzip(archive, dir string) error {
+	zr, err := zip.OpenReader(archive)
+	if err != nil {
+		return err
+	}
+	defer zr.Close()
+	root, err := filepath.Abs(dir)
+	if err != nil {
+		return err
+	}
+	for _, f := range zr.File {
+		dst := filepath.Join(root, f.Name)
+		if rel, err := filepath.Rel(root, dst); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return fmt.Errorf("the archive contains an unsafe path: %s", f.Name)
+		}
+		if f.FileInfo().IsDir() {
+			if err := os.MkdirAll(dst, 0o755); err != nil {
+				return err
+			}
+			continue
+		}
+		if f.Mode()&os.ModeSymlink != 0 {
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return err
+		}
+		mode := os.FileMode(0o644)
+		if f.Mode()&0o111 != 0 {
+			mode = 0o755
+		}
+		if err := copyZipFile(f, dst, mode); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func copyZipFile(f *zip.File, dst string, mode os.FileMode) error {
+	in, err := f.Open()
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
 }
 
 func (s *Store) transfer(ctx context.Context, url string, isHF bool, part string, have, size int64, p *progress) error {

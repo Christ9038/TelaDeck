@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { PromptAssistant } from './assist'
+import { Enhance, tools, type Tool } from './enhance'
 import { PathInput } from './fields'
 import { emptyForm, toRequest } from './form'
 import { api, baseName, bytes, errorText, fileURL, kindOf, setDraft, useApi, useApp, useDraft, type Job, type ModelFile, type Values } from './lib'
@@ -135,6 +136,7 @@ export function Create() {
   const navigate = useNavigate()
   const models = useModels()
   const [s, setState] = useDraft<State>('simple', initial)
+  const [tool, setTool] = useDraft<'' | Tool>('tool', '')
   const set = (patch: Partial<State>) => setState((old) => ({ ...old, ...patch }))
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -217,11 +219,17 @@ export function Create() {
       <h1>{t('create')}</h1>
       <div className="features">
         {features.map(({ id, icon }) => (
-          <button type="button" key={id} className={id === f ? 'feature on' : 'feature'} aria-pressed={id === f} onClick={() => set(id === f ? {} : { feature: id, steps: '' })}>
+          <button type="button" key={id} className={!tool && id === f ? 'feature on' : 'feature'} aria-pressed={!tool && id === f} onClick={() => { setTool(''); set(id === f ? {} : { feature: id, steps: '' }) }}>
+            <span className="icon">{icon}</span><strong>{t(id)}</strong><small>{t(`${id}Help`)}</small>
+          </button>
+        ))}
+        {tools.map(({ id, icon }) => (
+          <button type="button" key={id} className={tool === id ? 'feature on' : 'feature'} aria-pressed={tool === id} onClick={() => setTool(tool === id ? '' : id)}>
             <span className="icon">{icon}</span><strong>{t(id)}</strong><small>{t(`${id}Help`)}</small>
           </button>
         ))}
       </div>
+      {tool ? <Enhance kind={tool} embedded /> : <>
       <div className="card">
         <Missing feature={f} models={models} large={large} noTurbo={plain} />
         {f === 'ref2va' && (
@@ -339,6 +347,7 @@ export function Create() {
         <button type="button" onClick={openAdvanced}>{t('openAdvanced')}</button>
         <small>{missing.length ? t('needModels') : need}</small>
       </div>
+      </>}
     </>
   )
 }

@@ -58,6 +58,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	manager.Version = version
 	srv := &api.Server{Cfg: cfg, Jobs: manager, Resident: res, Models: models.New(cfg), Web: web.FS(),
 		OpenV1: *openV1, Version: version}
 	if *auth {

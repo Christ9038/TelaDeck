@@ -178,6 +178,14 @@ func TestRenderLifecycle(t *testing.T) {
 	if !bytes.Contains(log, []byte("step 6/6")) {
 		t.Errorf("log: %q", log)
 	}
+	// A random seed is settled at submission and travels inside the result.
+	rnd := e.wait(e.submit(`{"type":"render","params":{"prompt":"owl","seed":-1,"format":"png"}}`).ID, jobs.Completed)
+	if seed := rnd.Request.Params["seed"][0]; seed == "-1" || !slices.Contains(rnd.Command, "--seed="+seed) {
+		t.Errorf("seed %q in %v", seed, rnd.Command)
+	}
+	if png, _ := os.ReadFile(rnd.Outputs[0]); !bytes.Contains(png, []byte("teladeck\x00")) || !bytes.Contains(png, []byte(`"owl"`)) {
+		t.Error("the png carries no parameters")
+	}
 	failed := e.wait(e.submit(`{"type":"render","params":{"prompt":"FAIL"}}`).ID, jobs.Failed)
 	if failed.Error != "simulated failure" {
 		t.Errorf("error = %q", failed.Error)

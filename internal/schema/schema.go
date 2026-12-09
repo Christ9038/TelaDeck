@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -28,6 +29,7 @@ type Schema struct {
 	Render   []Field `json:"render"`
 	Refmod   []Field `json:"refmod"`
 	Quantize []Field `json:"quantize"`
+	Enhance  []Field `json:"enhance"`
 	Env      []struct {
 		K string `json:"k"`
 	} `json:"env"`
@@ -49,6 +51,8 @@ func Fields(cmd string) []Field {
 		return S.Refmod
 	case "quantize":
 		return S.Quantize
+	case "enhance":
+		return S.Enhance
 	}
 	return nil
 }
@@ -172,6 +176,52 @@ func Validate(cmd string, p Params) error {
 		}
 	case "render":
 		return validateRender(p)
+	case "enhance":
+		return validateEnhance(p)
+	}
+	return nil
+}
+
+var modelDir = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+
+// validateEnhance checks the post-processing request: upscaling, interpolation or both.
+func validateEnhance(p Params) error {
+	num := func(k string) float64 { n, _ := strconv.ParseFloat(p.Get(k), 64); return n }
+	input := p.Get("input")
+	if input == "" {
+		return Errf("a source video or image is required", "需要选择来源视频或图片")
+	}
+	kind := MediaKind(input)
+	if kind != "video" && kind != "image" {
+		return Errf("the source must be a video or an image", "来源必须是视频或图片")
+	}
+	up, fps := num("up-height") > 0, num("fps") > 0
+	if !up && !fps {
+		return Errf("choose upscaling, frame interpolation or both", "请至少选择超分辨率或补帧之一")
+	}
+	if up && num("up-height") < 64 {
+		return Errf("the upscale height is too small", "放大高度太小")
+	}
+	if kind == "image" && fps {
+		return Errf("an image cannot be interpolated", "图片无法补帧")
+	}
+	window, overlap := int(num("up-window")), int(num("up-overlap"))
+	if window == 0 {
+		window = 1
+	}
+	if window != 1 && (window-1)%4 != 0 {
+		return Errf("the window must be 1 or 4n+1 (5, 9, 13, 17, 21, 25)", "时间窗口必须是 1 或 4n+1（5、9、13、17、21、25）")
+	}
+	if overlap > 0 && (window == 1 || overlap*2 > window) {
+		return Errf("the overlap must be at most half of the window", "窗口重叠最多为窗口的一半")
+	}
+	if tile := p.Get("up-tile"); tile != "" && tile != "auto" && tile != "off" {
+		if n, err := strconv.Atoi(tile); err != nil || n < 8 || n > 512 {
+			return Errf("the VAE tile size must be auto, off or 8-512", "VAE 分块大小须为 auto、off 或 8–512")
+		}
+	}
+	if m := p.Get("rife-model"); m != "" && !modelDir.MatchString(m) {
+		return Errf("invalid RIFE model name", "RIFE 模型名称无效")
 	}
 	return nil
 }

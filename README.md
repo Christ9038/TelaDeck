@@ -9,6 +9,7 @@ A bilingual (English / Chinese) web UI and API server for [sfumato-ai/tela](http
 - **Generate**: text to image/video, reference to video, first/last frame, character swap; tela's flags grouped into forms, plus free-form extra arguments
 - **Prompt assistant**: your own LLM turns a short idea into a prompt in MiniMax H3's format
 - **Inpaint** with an in-browser mask painter and FaceFix
+- **Upscale and interpolate** finished videos (SeedVR2, RIFE)
 - **Storyboard** (`--shots`) and **batch** (`--guides`)
 - **RefMod** building and management, checkpoint **quantization**
 - **Jobs**: single-GPU queue, live terminal preview, cancel, gallery, reuse settings
@@ -45,6 +46,15 @@ Copy it to the GPU machine and run it. It listens on `0.0.0.0:8080` and asks for
 | `--auth` | Require an access token (off by default) |
 | `--open-v1` | `/v1`, `/health`, `/free`, `/render` without a token when `--auth` is on (needed by the ComfyUI nodes) |
 | `--tls-cert` / `--tls-key` | Serve HTTPS. Without it traffic, including any token, is in clear text; use on trusted networks only |
+
+## Upscaling and frame interpolation
+
+Two post-processing cards work on a finished video (or an image, for upscaling): **Upscale** (SeedVR2 7B through stable-diffusion.cpp) and **Frame interpolation** (RIFE v4.26, ncnn-Vulkan). The beginner level offers a few tested combinations; the other levels expose size, model, passes, frame rate, CRF and, for experts, the temporal window, overlap, tiling and seed. Original audio is kept. Targets above 2x are upscaled in two passes, and 4K uses tiled VAE decoding.
+
+- RIFE and the SeedVR2 weights download from the **Models** page (or the card itself).
+- `sd-cli` has no Linux CUDA release: run `scripts/build-sdcpp.sh` (or set `TELADECK_SDCLI`). Other overrides: `TELADECK_RIFE`, `TELADECK_SEEDVR2`.
+- ffmpeg and ffprobe must be installed. Intermediates are lossless PNGs in the job folder and are deleted afterwards; the disk need is shown before you start.
+- Measured on an RTX 4080 SUPER (7B, window 1): about 2.5 s per frame to 1080p, 4.7 s to 1440p, 21 s to 4K; interpolation to 60 fps takes seconds. A 5 s 768p clip to 1440p at 60 fps took under five minutes. Temporal windows are about 3x slower and did not clearly reduce flicker.
 
 ## Notes
 

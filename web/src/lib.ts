@@ -16,6 +16,7 @@ export type Level = (typeof levels)[number]
 export type Values = Record<string, string | string[]>
 export type Job = {
   id: string; status: string; executor?: string; progress: number; step: number; steps: number
+  stage?: string
   created: number; started?: number; finished?: number; error?: string; command?: string[]; outputs: string[]
   request: { type: string; params: Record<string, string[]>; extra?: string[] }
 }
@@ -113,3 +114,4 @@ export function useDraft<T>(key: string, initial: T) {
   return [value, setValue] as const
 }
 export const setDraft = (key: string, value: unknown) => drafts.set(key, value)
+export const getDraft = <T,>(key: string) => drafts.get(key) as T | undefined

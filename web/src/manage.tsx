@@ -5,6 +5,7 @@ import '@xterm/xterm/css/xterm.css'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, baseName, bytes, errorText, fileURL, kindOf, setDraft, useApi, useApp, type Job, type ModelFile } from './lib'
+import { enhanceSummary, openTool, stageText } from './enhance'
 import type { Key } from './i18n'
 
 const Status = ({ status }: { status: string }) => {
@@ -32,7 +33,7 @@ export function Jobs() {
           <Link to={`/jobs/${j.id}`} key={j.id} className="card job">
             <div className="shot">{j.outputs[0] ? <Media path={j.outputs[0]} thumb /> : <span className="icon">⏳</span>}</div>
             <div className="row"><Status status={j.status} /><small className="grow">{j.request.type}</small><small>{new Date(j.created * 1000).toLocaleString()}</small></div>
-            <p>{j.request.params.prompt?.[0] ?? j.request.params.output?.[0] ?? j.id}</p>
+            <p>{j.request.type === 'enhance' ? enhanceSummary(j.request.params) : (j.request.params.prompt?.[0] ?? j.request.params.output?.[0] ?? j.id)}</p>
             {j.status === 'running' && <progress max="100" value={j.progress} />}
           </Link>
         ))}
@@ -42,6 +43,36 @@ export function Jobs() {
 }
 
 const decode = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+
+/** The parameters a result was made with, for copying or keeping. */
+function Recipe({ job }: { job: Job }) {
+  const { t } = useApp()
+  const [copied, setCopied] = useState(false)
+  const { type, params, extra } = job.request
+  const json = JSON.stringify({ type, params, extra }, null, 2)
+  const rows = Object.entries(params).filter(([k]) => k !== 'prompt')
+  const prompt = params.prompt?.[0]
+  return (
+    <div className="card">
+      <div className="row wrap">
+        <strong className="grow">{t('genParams')}</strong>
+        <button type="button" onClick={() => { navigator.clipboard?.writeText(json); setCopied(true); setTimeout(() => setCopied(false), 1500) }}>{copied ? t('copied') : t('copyParams')}</button>
+        <button type="button" onClick={() => {
+          const a = document.createElement('a')
+          a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }))
+          a.download = `${job.id}.json`
+          a.click()
+          URL.revokeObjectURL(a.href)
+        }}>{t('saveParams')}</button>
+      </div>
+      {prompt && <p style={{ whiteSpace: 'pre-wrap' }}>{prompt}</p>}
+      <table className="params"><tbody>
+        {rows.map(([k, v]) => <tr key={k}><th>{k}</th><td>{v.map((x) => (x.length > 240 ? `${x.slice(0, 240)}…` : x)).join('\n')}</td></tr>)}
+      </tbody></table>
+      <small className="muted">{t('paramsNote')}</small>
+    </div>
+  )
+}
 
 export function JobDetail() {
   const { id = '' } = useParams()
@@ -73,6 +104,16 @@ export function JobDetail() {
 
   const reuse = () => {
     const { type, params, extra = [] } = job!.request
+    if (type === 'enhance') {
+      const kind = +(params['up-height']?.[0] ?? 0) > 0 ? 'upscale' : 'interpolate'
+      const keep = { input: params.input[0], height: params['up-height']?.[0] ?? '0', model: params['up-model']?.[0] ?? '7b', passes: params['up-passes']?.[0] ?? 'auto',
+        window: params['up-window']?.[0] ?? '1', overlap: params['up-overlap']?.[0] ?? '0', tile: params['up-tile']?.[0] ?? 'auto', seed: params['up-seed']?.[0] ?? '42',
+        fps: params.fps?.[0] ?? '0', rifeModel: params['rife-model']?.[0] ?? 'rife-v4.26', uhd: params['rife-uhd']?.[0] === 'on', tta: params['rife-tta']?.[0] === 'on',
+        crf: params.crf?.[0] ?? '16', preset: params.preset?.[0] ?? 'medium', keepAudio: params['keep-audio']?.[0] !== 'off', gpu: params.gpu?.[0] ?? '0' }
+      setDraft(`enhance-${kind}`, keep)
+      setDraft('tool', kind)
+      return navigate(`/${kind}`)
+    }
     const values = Object.fromEntries(Object.entries(params).filter(([k]) => k !== 'shots' && k !== 'guides')
       .map(([k, v]) => [k, ['ref', 'lora', 'quant', 'refmod'].includes(k) ? v : v[0]]))
     const state = { values, extra: extra.join('\n') }
@@ -92,12 +133,30 @@ export function JobDetail() {
     <>
       <h1><Link to="/jobs">{t('jobs')}</Link> / <small>{id}</small></h1>
       {missing && <p className="error">{missing}</p>}
+      {!!job?.outputs.length && (
+        <div className="card">
+          <strong>{t('outputs')}</strong>
+          <div className="outputs">
+            {job.outputs.map((o) => (
+              <figure key={o}><Media path={o} /><figcaption>{baseName(o)} · <a href={fileURL(o, true)}>{t('download')}</a>
+                {job.status === 'completed' && ['image', 'video'].includes(kindOf(o)) && (
+                  <span className="row wrap">
+                    <button type="button" onClick={() => openTool('upscale', o, level, navigate)}>{t('upscale')}</button>
+                    {kindOf(o) === 'video' && <button type="button" onClick={() => openTool('interpolate', o, level, navigate)}>{t('interpolate')}</button>}
+                  </span>
+                )}
+              </figcaption></figure>
+            ))}
+          </div>
+        </div>
+      )}
       {job && (
         <div className="card">
           <div className="row">
             <Status status={job.status} />
             <span className="grow">
               {job.steps > 0 && `step ${job.step}/${job.steps}`}
+              {job.stage && stageText(job.stage, t, lang)}
               {job.started && ` · ${Math.max(0, (job.finished ?? Math.floor(Date.now() / 1000)) - job.started)}s`}
             </span>
             {!done && <button onClick={() => api(`/api/jobs/${id}/cancel`, 'POST')}>{t('cancel')}</button>}
@@ -110,16 +169,7 @@ export function JobDetail() {
           {job.executor === 'resident' && <p className="muted">{t('residentNote')}</p>}
         </div>
       )}
-      {!!job?.outputs.length && (
-        <div className="card">
-          <strong>{t('outputs')}</strong>
-          <div className="outputs">
-            {job.outputs.map((o) => (
-              <figure key={o}><Media path={o} /><figcaption>{baseName(o)} · <a href={fileURL(o, true)}>{t('download')}</a></figcaption></figure>
-            ))}
-          </div>
-        </div>
-      )}
+      {job && <Recipe job={job} />}
       <div className="card" hidden={job?.executor === 'resident'}>
         <strong>{t('terminal')}</strong>
         <div className="term" ref={box} />
@@ -128,7 +178,7 @@ export function JobDetail() {
   )
 }
 
-type CatalogItem = { id: string; repo: string; file: string; set: string; ms?: string; size: number; state: string; done: number; total: number; error?: string }
+type CatalogItem = { id: string; repo: string; file: string; set: string; ms?: string; url?: string; size: number; state: string; done: number; total: number; error?: string }
 
 export function Models() {
   const { t, refreshModels } = useApp()
@@ -165,10 +215,10 @@ export function Models() {
           <tr key={c.id}>
             <td className="muted">{c.set}</td>
             <td>{baseName(c.file)}<br />
-              {onMS && !c.ms ? <span className="muted">{t('notOnMS')}</span> : (
-                <a href={onMS ? `https://modelscope.cn/models/${c.ms}` : `https://huggingface.co/${c.repo}`} target="_blank" rel="noreferrer">{onMS ? c.ms : c.repo}</a>
+              {onMS && !c.ms && !c.url ? <span className="muted">{t('notOnMS')}</span> : (
+                <a href={c.url ? `https://github.com/${c.repo}` : onMS ? `https://modelscope.cn/models/${c.ms}` : `https://huggingface.co/${c.repo}`} target="_blank" rel="noreferrer">{c.url || !onMS ? c.repo : c.ms}</a>
               )}
-              {onMS && c.ms && c.ms !== c.repo && <span className="status"> {t('thirdParty')}</span>}
+              {onMS && c.ms && !c.url && c.ms !== c.repo && <span className="status"> {t('thirdParty')}</span>}
               {c.error && <div className="error">{c.error}</div>}
             </td>
             <td>{bytes(c.size)}</td>
@@ -178,7 +228,7 @@ export function Models() {
             </td>
             <td>
               {['downloading', 'queued', 'verifying'].includes(c.state) ? <button onClick={() => act(c.id, true)}>{t('cancel')}</button>
-                : c.state !== 'installed' && <button disabled={onMS && !c.ms} onClick={() => act(c.id, false)}>{t('download')}</button>}
+                : c.state !== 'installed' && <button disabled={onMS && !c.ms && !c.url} onClick={() => act(c.id, false)}>{t('download')}</button>}
             </td>
           </tr>
         ))}</tbody></table>

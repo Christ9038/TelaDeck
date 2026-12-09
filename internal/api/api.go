@@ -133,6 +133,8 @@ func (s *Server) Handler() http.Handler {
 			"dir": s.Cfg.ModelsDir()})
 	})
 	m.HandleFunc("POST /api/models/download", s.download)
+	m.HandleFunc("GET /api/enhance/status", s.enhanceStatus)
+	m.HandleFunc("GET /api/enhance/probe", s.enhanceProbe)
 	m.HandleFunc("GET /api/refmods", s.refmods)
 	m.HandleFunc("DELETE /api/refmods", s.deleteRefmod)
 

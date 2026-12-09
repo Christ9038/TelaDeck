@@ -179,3 +179,65 @@ func RandomHex(n int) string {
 	}
 	return hex.EncodeToString(b)
 }
+
+// Tools is where TelaDeck keeps the programs it downloads itself.
+func (c *Config) Tools() string { return filepath.Join(c.DataDir, "tools") }
+
+func isExec(path string) bool {
+	st, err := os.Stat(path)
+	return err == nil && !st.IsDir() && st.Mode()&0o111 != 0
+}
+
+// program resolves a helper: the setting, then the tools folder, then PATH.
+// It returns "" when none is usable.
+func (c *Config) program(env string, local []string, name string) string {
+	if v := c.Getenv(env); v != "" {
+		if isExec(v) {
+			return v
+		}
+		return ""
+	}
+	for _, rel := range local {
+		if p := filepath.Join(c.Tools(), rel); isExec(p) {
+			return p
+		}
+	}
+	if p, err := exec.LookPath(name); err == nil {
+		return p
+	}
+	return ""
+}
+
+// SDCli is stable-diffusion.cpp's command line, which runs SeedVR2.
+func (c *Config) SDCli() string { return c.program("TELADECK_SDCLI", []string{"sd-cli"}, "sd-cli") }
+
+// Rife is the rife-ncnn-vulkan program; its model folders sit beside it.
+func (c *Config) Rife() string {
+	return c.program("TELADECK_RIFE", []string{"rife/ubuntu/rife-ncnn-vulkan", "rife/rife-ncnn-vulkan"}, "rife-ncnn-vulkan")
+}
+
+func (c *Config) FFmpeg() string  { return c.program("", nil, "ffmpeg") }
+func (c *Config) FFprobe() string { return c.program("", nil, "ffprobe") }
+
+// SeedVR2Dirs lists where SeedVR2 weights may sit, most specific first. It
+// accepts TelaDeck's own folder and a ComfyUI layout.
+func (c *Config) SeedVR2Dirs(kind string) []string {
+	var dirs []string
+	if v := c.Getenv("TELADECK_SEEDVR2"); v != "" {
+		dirs = append(dirs, v)
+	}
+	for _, root := range c.ModelRoots() {
+		dirs = append(dirs, filepath.Join(root, "seedvr2"), filepath.Join(root, kind))
+	}
+	return dirs
+}
+
+// SeedVR2File finds a weight file by name, or returns "".
+func (c *Config) SeedVR2File(kind, name string) string {
+	for _, d := range c.SeedVR2Dirs(kind) {
+		if st, err := os.Stat(filepath.Join(d, name)); err == nil && !st.IsDir() {
+			return filepath.Join(d, name)
+		}
+	}
+	return ""
+}
