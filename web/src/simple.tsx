@@ -86,20 +86,23 @@ export function FeatureModels() {
 }
 
 type State = {
-  feature: Feature; prompt: string; first: string; last: string; refs: string[]; video: string; character: string
+  feature: Feature; prompt: string; first: string; last: string; refs: string[]; video: string; character: string; who: string
   ratio: string; quality: Quality | 'custom'; image: ImageSize | 'custom'; width: string; height: string
   seconds: string; sound: 'auto' | 'none' | 'file'; audio: string; fixed: boolean; seed: string; steps: string // '' keeps the feature's own
   extraLoras?: { name: string; strength: string }[] // stacked on the feature's own LoRAs
   noTurbo?: boolean // Ref2VA on the base model, without the speed-up LoRA
 }
 const initial: State = {
-  feature: 't2v', prompt: '', first: '', last: '', refs: [''], video: '', character: '',
+  feature: 't2v', prompt: '', first: '', last: '', refs: [''], video: '', character: '', who: '',
   ratio: '16:9', quality: '768p', image: '2MP', width: '1344', height: '768',
   seconds: '5', sound: 'auto', audio: '', fixed: false, seed: '42', steps: '', extraLoras: [],
 }
 
 const avatarPrompt = 'The person looks at the camera and speaks, lips moving in sync with the speech, with natural facial expressions and slight head movements. The camera stays still.'
-const swapPrompt = 'The person in <Video 1> is replaced by the character in <Picture 1>, keeping the original motion, camera and background.'
+/** Names the one to replace, so a video with several people stays unambiguous. */
+const swapPrompt = (who: string) => who
+  ? `The ${who} in <Video 1> is replaced by the character in <Picture 1>, keeping the original motion, camera and background. Everyone else stays unchanged.`
+  : 'The person in <Video 1> is replaced by the character in <Picture 1>, keeping the original motion, camera and background.'
 
 function Asset({ label, accept, value, onChange, onShape, onDuration }: {
   label: string; accept: string; value: string; onChange: (v: string) => void; onShape?: (w: number, h: number) => void; onDuration?: (seconds: number) => void
@@ -186,7 +189,7 @@ export function Create() {
     return {
     ...(plain ? withoutTurbo(preset, steps, added) : { ...(own ? { ...rest, steps } : preset), ...(lora.length && { lora }) }),
     // tela always needs a prompt; a swap has an obvious one.
-    prompt: s.prompt.trim() || (f === 'remake' ? swapPrompt : avatar ? avatarPrompt : ''),
+    prompt: s.prompt.trim() || (f === 'remake' ? swapPrompt((s.who ?? '').trim().replace(/^the\s+/i, '')) : avatar ? avatarPrompt : ''),
     size,
     seed: s.fixed ? s.seed : '-1',
     ...(!still && f !== 'remake' && { frames: String(frames) }),
@@ -269,6 +272,12 @@ export function Create() {
             <Asset label={t('sourceVideo')} accept="video" value={s.video} onDuration={setVideoSeconds} onChange={(video) => { setVideoSeconds(0); set({ video }) }} />
             <Asset label={t('character')} accept="image" value={s.character} onChange={(character) => set({ character })} />
           </div>
+        )}
+        {f === 'remake' && (
+          <label className="field">{t('swapWho')}
+            <input value={s.who ?? ''} placeholder={t('swapWhoHint')} onChange={(e) => set({ who: e.target.value })} />
+            <small>{t('swapWhoNote')}</small>
+          </label>
         )}
         <label className="field">{t(avatar ? 'actingPrompt' : 'prompt')}
           <textarea rows={avatar ? 3 : 6} placeholder={f === 'remake' || avatar ? t('optional') : t('ideaHint')} value={s.prompt} onChange={(e) => set({ prompt: e.target.value })} />
