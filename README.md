@@ -25,6 +25,7 @@ A bilingual (English / Chinese) web UI and API server for [sfumato-ai/tela](http
 - **Batch**: several ideas, first frames or versions in one click, and an HTTP API driven by saved templates (see [Using the API](#using-the-api)).
 - **Prompt assistant**: your own LLM turns a short idea into a prompt in MiniMax H3's format.
 - **Inpaint** with an in-browser mask painter and FaceFix; **storyboard** (`--shots`); **RefMod** building; checkpoint **quantization**.
+- **Video tools**: continue a clip (`--extend`), dub a video losslessly (`--dub`), ControlNet, composable guidance and skip-layer guidance, dials, and replaying a result with `--from`.
 - **Upscale and interpolate** finished videos (tela's native RelayVSR and SeedVR2, and RIFE), with a before/after view.
 - **Jobs**: single-GPU queue, queue position and time estimates from your own history, live terminal preview, cancel, gallery with search, filters, stars and bulk delete, completion alerts. Every result records the full parameters (prompt, seed, LoRAs) in the job and inside the file, so any result can be reproduced.
 - **Models**: installed weights, resumable downloads from Hugging Face or ModelScope (checked by SHA-256).
@@ -33,7 +34,7 @@ A bilingual (English / Chinese) web UI and API server for [sfumato-ai/tela](http
 
 ## Quick start
 
-TelaDeck needs [tela](https://github.com/sfumato-ai/tela) on the GPU machine, with the NVIDIA driver, `ffmpeg` and `ffprobe`. Tested with tela main (0.5.18).
+TelaDeck needs [tela](https://github.com/sfumato-ai/tela) on the GPU machine, with the NVIDIA driver, `ffmpeg` and `ffprobe`. Tested with tela 0.5.21.
 
 Build on a development machine (Go as required by `go.mod`, Node 20+):
 

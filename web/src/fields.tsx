@@ -154,17 +154,20 @@ function Item({ field, value, onChange }: { field: Field; value: string; onChang
     )
   }
   if (field.t === 'ref') {
-    const size = rest.find((s) => !/^w/i.test(s)) ?? ''
+    const promptOnly = rest.includes('prompt')
+    const size = rest.find((s) => !/^w/i.test(s) && s !== 'prompt') ?? ''
     const win = rest.find((s) => /^w/i.test(s)) ?? ''
     const kind = kindOf(path)
+    const build = (s: string, w: string, only: boolean) => join([path, ...[s, w, only ? 'prompt' : ''].filter(Boolean)])
     return (
       <div className="item">
         <PathInput value={path} accept="image,video,audio" onChange={(p) => join([p, ...rest])} />
         <div className="row">
           {kind && kind !== 'audio' && (
             <>
-              <input placeholder={`${t('size')} (${kind === 'video' ? '0.23mp' : '0.92mp / 512x512'})`} value={size} onChange={(e) => join([path, ...[e.target.value, win].filter(Boolean)])} />
-              <input placeholder={`${t('windows')} (w0-2)`} value={win} onChange={(e) => join([path, ...[size, e.target.value].filter(Boolean)])} />
+              <input placeholder={`${t('size')} (${kind === 'video' ? '0.23mp' : '0.92mp / 512x512 / match / max'})`} value={size} onChange={(e) => build(e.target.value, win, promptOnly)} />
+              <input placeholder={`${t('windows')} (w0-2)`} value={win} onChange={(e) => build(size, e.target.value, promptOnly)} />
+              <label className="check" title={t('promptOnlyHint')}><input type="checkbox" checked={promptOnly} onChange={(e) => build(size, win, e.target.checked)} />{t('promptOnly')}</label>
             </>
           )}
           {kind === 'image' && <img className="thumb" src={fileURL(path)} alt="" />}
@@ -173,16 +176,46 @@ function Item({ field, value, onChange }: { field: Field; value: string; onChang
       </div>
     )
   }
-  if (field.t === 'lora' || field.t === 'refmod') {
-    const lora = field.t === 'lora'
-    const [a = '', b = ''] = rest
-    const set = (x: string, y: string) => join(y ? [path, x || '1', y] : [path, x])
+  if (field.t === 'extend') {
+    const frames = rest.find((s) => /^\d+$/.test(s)) ?? ''
+    const at = rest.find((s) => s.startsWith('at='))?.slice(3) ?? ''
+    const noAudio = rest.includes('no-audio')
+    const soft = rest.includes('soft')
+    const build = (f: string, a: string, na: boolean, so: boolean) =>
+      join([path, ...[f, a ? `at=${a}` : '', na ? 'no-audio' : '', so ? 'soft' : ''].filter(Boolean)])
     return (
       <div className="item">
-        <PathInput value={path} list={[...names(lora ? 'loras' : 'refmods'), 'none']} onChange={(p) => join([p, ...rest])} />
+        <PathInput value={path} accept="video" onChange={(p) => join([p, ...rest])} />
+        <div className="row wrap">
+          <input type="number" min="1" placeholder={`${t('extendFrames')} (5+17k / 39+51k)`} value={frames} onChange={(e) => build(e.target.value, at, noAudio, soft)} />
+          <input type="number" placeholder={`${t('extendAt')} (0, -1…)`} value={at} onChange={(e) => build(frames, e.target.value, noAudio, soft)} />
+          <label className="check"><input type="checkbox" checked={noAudio} onChange={(e) => build(frames, at, e.target.checked, soft)} />{t('extendNoAudio')}</label>
+          <label className="check" title={t('extendSoftHint')}><input type="checkbox" checked={soft} onChange={(e) => build(frames, at, noAudio, e.target.checked)} />{t('extendSoft')}</label>
+        </div>
+        {kindOf(path) === 'video' && <video className="thumb" src={fileURL(path)} controls muted preload="metadata" />}
+      </div>
+    )
+  }
+  if (field.t === 'lora' || field.t === 'refmod' || field.t === 'dial') {
+    const lora = field.t === 'lora'
+    const dial = field.t === 'dial'
+    const [a = '', b = ''] = rest
+    const set = (x: string, y: string) => join(y ? [path, x || '1', y] : [path, x])
+    // tela looks bare dial names up in dials/ and then in loras/dials/.
+    const choices = dial
+      ? [...names('dials'), ...names('loras').filter((n) => n.startsWith('dials/')).map((n) => n.slice(6))]
+      : names(lora ? 'loras' : 'refmods')
+    return (
+      <div className="item">
+        <PathInput value={path} list={[...choices, 'none']} onChange={(p) => join([p, ...rest])} />
         <div className="row">
           <input placeholder={`${t('strength')} (1.0)`} value={a} onChange={(e) => set(e.target.value, b)} />
-          {lora ? (
+          {dial ? (
+            <select value={b} onChange={(e) => set(a, e.target.value)} title={t('dialHoldHint')}>
+              <option value="">{t('dialHold')}: {t('default')}</option>
+              <option value="hold">hold</option>
+            </select>
+          ) : lora ? (
             <select value={b} onChange={(e) => set(a, e.target.value)}>
               <option value="">{t('mode')}: {t('default')}</option>
               {['fold', 'branch', 'ref'].map((m) => <option key={m}>{m}</option>)}
@@ -239,8 +272,12 @@ const audioModes = ['', 'generate', 'forced', 'none'] as const
 function AudioMode({ value, accept, voiceRef, onChange }: { value: string; accept?: string; voiceRef: boolean; onChange: (v: string) => void }) {
   const { t } = useApp()
   const [file, setFile] = useState(false)
-  const isMode = (audioModes as readonly string[]).includes(value)
-  const shown = !isMode || file ? 'file' : value
+  // "<mode|file>[:<start>-<end>]": the window locks only that part of the track.
+  const [base, ...spanParts] = value.split(':')
+  const [from = '', to = ''] = spanParts.join(':').split('-')
+  const isMode = (audioModes as readonly string[]).includes(base)
+  const shown = !isMode || file ? 'file' : base
+  const withSpan = (b: string, f: string, e: string) => onChange(b && (f || e) ? `${b}:${f}-${e}` : b)
   const labels: Record<string, Key> = { '': 'audioDefault', generate: 'audioGenerate', forced: 'audioForced', none: 'audioNone', file: 'audioFile' }
   return (
     <>
@@ -251,7 +288,13 @@ function AudioMode({ value, accept, voiceRef, onChange }: { value: string; accep
       }}>
         {[...audioModes, 'file'].map((m) => <option key={m} value={m}>{t(labels[m])}</option>)}
       </select>
-      {shown === 'file' && <PathInput value={isMode ? '' : value} accept={accept} onChange={onChange} />}
+      {shown === 'file' && <PathInput value={isMode ? '' : base} accept={accept} onChange={(p) => withSpan(p, from, to)} />}
+      {(shown === 'file' ? !isMode : shown === 'forced') && (
+        <div className="row" title={t('audioWindowHint')}>
+          <input placeholder={`${t('audioFrom')} (0.4s)`} value={from} onChange={(e) => withSpan(base, e.target.value, to)} />
+          <input placeholder={`${t('audioTo')} (2.8s)`} value={to} onChange={(e) => withSpan(base, from, e.target.value)} />
+        </div>
+      )}
       {voiceRef && (shown === '' || shown === 'forced') && (
         <div className="error">
           {t('voiceWarn')} <button type="button" onClick={() => { setFile(false); onChange('generate') }}>{t('voiceSet')}</button>

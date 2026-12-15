@@ -24,3 +24,15 @@ func TestTranslateStrict(t *testing.T) {
 		t.Error("translate modified the job")
 	}
 }
+
+// serve's JSON has no field for these flags, so they must run through the CLI
+// instead of being dropped silently.
+func TestNewFlagsFallBackToTheCLI(t *testing.T) {
+	for _, k := range []string{"extend", "dub", "guidance", "slg", "dial", "controlnet", "control", "metadata", "from",
+		"offline", "refiner-residency", "spark-reblock-reuse", "swiglu-quant", "latent-upscaler"} {
+		req := jobs.Request{Type: "render", Params: schema.Params{"prompt": {"x"}, k: {"v"}}}
+		if _, ok := translate(req, false, nil); ok {
+			t.Errorf("--%s was accepted by the resident server", k)
+		}
+	}
+}

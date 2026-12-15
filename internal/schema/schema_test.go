@@ -91,3 +91,46 @@ func TestValidateAndArgs(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateNewTelaFlags(t *testing.T) {
+	ok := []Params{
+		{"prompt": {"x"}, "extend": {"/a.mp4:39:at=-1:no-audio"}, "frames": {"124"}},
+		{"prompt": {"x"}, "dub": {"/a.mp4"}, "format": {"wav"}},
+		{"prompt": {"x"}, "dub": {"/a.mp4"}},
+		{"prompt": {"x"}, "cfg": {"4"}, "guidance": {"zero-star,tcfg,norm=1.0"}, "slg": {"7,8,9:scale=2.5:range=0.1..0.5"}},
+		{"prompt": {"x"}, "slg": {"7..9"}, "cfg": {"1"}, "guidance": {"linear"}},
+		{"prompt": {"x"}, "controlnet": {"cn.safetensors:1.5:0:0.75"}, "control": {"/d.mp4"}},
+		{"prompt": {"x"}, "audio": {"/v.wav:0.4s-2.8s"}},
+		{"prompt": {"x"}, "audio": {"forced:400ms-2800ms"}},
+		{"from": {"/a.png"}, "seed": {"7"}}, // the saved settings carry the prompt
+		{"prompt": {"x"}, "metadata": {"sidecar"}, "offline": {"on"}, "swiglu-quant": {"off"}, "sampler": {"res_2s"}, "refiner-residency": {"host"}},
+		{"prompt": {"x"}, "dial": {"none", "warm:0.8:hold"}},
+	}
+	for _, p := range ok {
+		if err := Validate("render", p); err != nil {
+			t.Errorf("rejected %v: %v", p, err)
+		}
+	}
+	bad := map[string]Params{
+		"controlnet without control": {"prompt": {"x"}, "controlnet": {"cn.safetensors"}},
+		"guidance with cfg 1":        {"prompt": {"x"}, "cfg": {"1"}, "guidance": {"apg"}},
+		"slg block past 49":          {"prompt": {"x"}, "slg": {"7,50"}},
+		"slg reversed range":         {"prompt": {"x"}, "slg": {"9..7"}},
+		"slg unknown modifier":       {"prompt": {"x"}, "slg": {"7:power=2"}},
+		"audio window format":        {"prompt": {"x"}, "audio": {"/v.wav:1-2"}},
+		"audio window with generate": {"prompt": {"x"}, "audio": {"generate:0.4s-2.8s"}},
+		"audio file without dub":     {"prompt": {"x"}, "format": {"wav"}},
+		"dub into an image":          {"prompt": {"x"}, "dub": {"/a.mp4"}, "format": {"png"}},
+		"no prompt and no replay":    {"seed": {"7"}},
+	}
+	for name, p := range bad {
+		if Validate("render", p) == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	got := Args("render", Params{"extend": {"/a.mp4:39", "/b.mp4"}, "dub": {"/c.mp4"}, "audio": {"/v.wav:0.4s-2.8s"}})
+	want := []string{"--extend=/a.mp4:39", "--extend=/b.mp4", "--audio=/v.wav:0.4s-2.8s", "--dub=/c.mp4"}
+	if !slices.Equal(got, want) {
+		t.Errorf("args = %q", got)
+	}
+}

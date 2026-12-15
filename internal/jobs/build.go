@@ -40,13 +40,13 @@ func checkPaths(c *config.Config, cmd string, p schema.Params) error {
 		for _, v := range p[f.K] {
 			var err error
 			switch f.T {
-			case "file", "ref", "mask", "path", "guides":
+			case "file", "ref", "mask", "path", "guides", "extend":
 				err = checkPathValue(c, v, false)
-			case "model", "lora", "refmod":
+			case "model", "lora", "refmod", "dial":
 				err = checkPathValue(c, v, true)
 			case "audio":
-				if v != "forced" && v != "generate" && v != "none" {
-					err = checkPathValue(c, v, false)
+				if base, _ := schema.AudioBase(v); base != "forced" && base != "generate" && base != "none" {
+					err = checkPathValue(c, base, false)
 				}
 			case "combo":
 				// preset and image-vae accept either a keyword or a file path.
@@ -160,12 +160,14 @@ func Build(c *config.Config, r Request, dir string) ([]string, error) {
 	if format == "" {
 		format = "mp4"
 	}
+	still := format == "png" || format == "jpg" || format == "webp"
+	audioOnly := format == "wav" || format == "flac" || format == "mp3"
 	switch {
 	case p.Get("request") != "":
 		argv = append(argv, "-o", filepath.Join(out, "latent.safetensors"))
-	case p.Get("name") != "" || len(p["guides"]) > 0:
+	case (p.Get("name") != "" || len(p["guides"]) > 0) && !audioOnly:
 		// A directory target lets tela name each file from the template.
-		if format != "mp4" && p.Get("frames") == "" {
+		if still && p.Get("frames") == "" {
 			argv = append(argv, "--frames=1")
 		}
 		argv = append(argv, "-o", out+string(filepath.Separator))

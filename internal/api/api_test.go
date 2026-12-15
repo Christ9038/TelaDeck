@@ -299,3 +299,37 @@ func TestResidentMode(t *testing.T) {
 		t.Errorf("canvas should use the CLI, got %s", edit.Executor)
 	}
 }
+
+func TestDubWritesAudioAndNewFlagPathsAreConfined(t *testing.T) {
+	e := setup(t)
+	clip := filepath.Join(e.srv.Cfg.Uploads(), "clip.mp4")
+	if err := os.MkdirAll(filepath.Dir(clip), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(clip, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	j := e.wait(e.submit(`{"type":"render","params":{"prompt":"rain","dub":"`+clip+`","format":"wav","name":"dubbed"}}`).ID, jobs.Completed)
+	if len(j.Outputs) != 1 || filepath.Base(j.Outputs[0]) != "result.wav" {
+		t.Errorf("outputs = %v", j.Outputs)
+	}
+	if !slices.Contains(j.Command, "--dub="+clip) || slices.Contains(j.Command, "--frames=1") {
+		t.Errorf("command %v", j.Command)
+	}
+	for _, p := range []string{
+		`{"prompt":"x","extend":["/etc/clip.mp4:39"]}`,
+		`{"prompt":"x","dub":"/etc/clip.mp4"}`,
+		`{"prompt":"x","controlnet":"cn.safetensors","control":"/etc/depth.mp4"}`,
+		`{"from":"/etc/a.png"}`,
+		`{"prompt":"x","audio":"/etc/v.wav:0.4s-2.8s"}`,
+		`{"prompt":"x","dial":["../../x.safetensors"]}`,
+		`{"prompt":"x","controlnet":"../x.safetensors","control":"` + clip + `"}`,
+	} {
+		if code := e.json("POST", "/api/jobs", `{"type":"render","params":`+p+`}`, nil); code != 400 {
+			t.Errorf("%s accepted: %d", p, code)
+		}
+	}
+	if code := e.json("POST", "/api/jobs", `{"type":"render","params":{"prompt":"x","audio":"forced:0.4s-2.8s","extend":["`+clip+`:39:at=-1"]}}`, nil); code != 202 {
+		t.Errorf("window on forced audio with an extend clip: %d", code)
+	}
+}

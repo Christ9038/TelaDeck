@@ -15,6 +15,11 @@ export const dict = {
   upload: ['Upload', '上传'], browse: ['Browse', '浏览'], add: ['Add', '添加'], remove: ['Remove', '删除'],
   close: ['Close', '关闭'], choose: ['Choose', '选择'], up: ['Up', '上一级'], empty: ['Nothing here yet', '暂无内容'],
   path: ['Path or name', '路径或名称'], size: ['Size', '尺寸'], windows: ['Windows', '分窗'], strength: ['Strength', '强度'],
+  promptOnly: ['Prompt only', '仅提示词'], promptOnlyHint: ['Keep this reference in the prompt encoder only; its picture latents are skipped', '只把这张参考交给提示词编码器，不编码成图像潜变量'],
+  extendFrames: ['Frames', '续写帧数'], extendAt: ['Start frame', '起始帧'], extendNoAudio: ['Ignore its audio', '不用它的声音'],
+  extendSoft: ['Soft', '软约束'], extendSoftHint: ['Soft conditioning allows any frame count, and works with the latent upscaler', '软约束允许任意帧数，也能与潜变量放大同用'],
+  dialHold: ['Hold', '正交'], dialHoldHint: ['hold makes other dials orthogonal to this one', 'hold 让其他引导向量与它正交'],
+  audioFrom: ['From', '起点'], audioTo: ['To', '终点'], audioWindowHint: ['Lock only this part of the track and regenerate the rest. Units: s or ms.', '只锁定这一段声音，其余重新生成。单位：s 或 ms。'],
   copies: ['Copies', '份数'], mode: ['Mode', '方式'], invert: ['Invert', '反相'], grow: ['Grow px', '扩张像素'],
   feather: ['Feather px', '羽化像素'], uploading: ['Uploading…', '上传中…'],
   recipes: ['Quick start', '快速配方'], t2v: ['Text → video', '文生视频'], t2i: ['Text → image', '文生图'],
@@ -188,7 +193,7 @@ export const dict = {
   expand: ['Show all', '展开全文'], collapse: ['Collapse', '收起'], allParams: ['All parameters', '全部参数'],
   compare: ['Before and after', '前后对比'], original: ['Original', '原片'], result: ['Result', '成片'],
   genParams: ['Generation parameters', '生成参数'], copyParams: ['Copy as JSON', '复制为 JSON'], saveParams: ['Save as JSON', '保存为 JSON'], copied: ['Copied', '已复制'],
-  paramsNote: ['The same parameters are stored inside the MP4 (comment tag) and PNG (teladeck text chunk) files.', '这些参数也写在成片文件里：MP4 的 comment 标签、PNG 的 teladeck 文本块。'],
+  paramsNote: ['The same parameters are stored inside the MP4 (teladeck tag) and PNG (teladeck text chunk) files.', '这些参数也写在成片文件里：MP4 的 teladeck 标签、PNG 的 teladeck 文本块。'],
   enhanceThis: ['Upscale / interpolate', '放大 / 补帧'],
 } satisfies Record<string, Pair>
 

@@ -48,14 +48,24 @@ func (m *Manager) embedRecipe(j Job, outputs []string) {
 	for _, p := range outputs {
 		switch strings.ToLower(filepath.Ext(p)) {
 		case ".mp4":
-			m.embedMP4(p, text)
+			m.embedMP4(p, text, telaEmbeds(j))
 		case ".png":
 			embedPNG(p, text)
 		}
 	}
 }
 
-func (m *Manager) embedMP4(path string, text []byte) {
+// telaEmbeds reports whether tela itself writes its replayable RenderSpec into
+// the MP4 comment tag (--metadata embed, the default), which must stay intact
+// for --from to work.
+func telaEmbeds(j Job) bool {
+	mode := j.Request.Params.Get("metadata")
+	return j.Request.Type == "render" && (mode == "" || mode == "embed")
+}
+
+// embedMP4 stores the recipe in a "teladeck" tag, and in the comment tag too
+// unless tela has put its own there.
+func (m *Manager) embedMP4(path string, text []byte, keepComment bool) {
 	ffmpeg := m.cfg.FFmpeg()
 	if ffmpeg == "" {
 		return
@@ -64,8 +74,11 @@ func (m *Manager) embedMP4(path string, text []byte) {
 	defer cancel()
 	tmp := filepath.Join(filepath.Dir(path), ".recipe-"+filepath.Base(path))
 	defer os.Remove(tmp)
-	cmd := exec.CommandContext(ctx, ffmpeg, "-v", "error", "-y", "-i", path, "-map", "0", "-map_metadata", "0",
-		"-c", "copy", "-metadata", "comment="+string(text), "-movflags", "+faststart", tmp)
+	args := []string{"-v", "error", "-y", "-i", path, "-map", "0", "-map_metadata", "0", "-c", "copy", "-metadata", "teladeck=" + string(text)}
+	if !keepComment {
+		args = append(args, "-metadata", "comment="+string(text))
+	}
+	cmd := exec.CommandContext(ctx, ffmpeg, append(args, "-movflags", "+faststart+use_metadata_tags", tmp)...)
 	if cmd.Run() != nil {
 		return
 	}

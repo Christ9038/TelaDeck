@@ -24,7 +24,7 @@ import (
 //go:embed catalog.json
 var catalogJSON []byte
 
-var Folders = []string{"diffusion_models", "text_encoders", "vae", "loras", "refmods"}
+var Folders = []string{"diffusion_models", "text_encoders", "vae", "loras", "refmods", "dials", "model_patches", "latent_upscale_models"}
 
 type File struct {
 	Folder string `json:"folder"`

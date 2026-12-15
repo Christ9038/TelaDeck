@@ -222,7 +222,7 @@ func validateEnhance(p Params) error {
 func validateRender(p Params) error {
 	has := func(k string) bool { v := p.Get(k); return v != "" && v != "off" && v != "none" }
 	num := func(k string) float64 { n, _ := strconv.ParseFloat(p.Get(k), 64); return n }
-	if p.Get("prompt") == "" && !has("shots") && !has("request") {
+	if p.Get("prompt") == "" && !has("shots") && !has("request") && !has("from") {
 		return Errf("prompt is required", "请填写提示词")
 	}
 	if (p.Get("width") == "") != (p.Get("height") == "") {
@@ -237,6 +237,30 @@ func validateRender(p Params) error {
 	if has("facefix") && (has("remake") || has("first-frame") || has("last-frame") || has("pins")) {
 		return Errf("FaceFix cannot be combined with Remake, first/last frame or pins",
 			"修脸不能与 Remake、首尾帧或固定关键帧同时使用")
+	}
+	if has("controlnet") && !has("control") {
+		return Errf("ControlNet needs a control image or video", "ControlNet 需要同时指定控制图或视频")
+	}
+	if g := p.Get("guidance"); g != "" && g != "off" && g != "linear" && p.Get("cfg") != "" && num("cfg") <= 1 {
+		return Errf("guidance stages need CFG > 1", "引导方式需要 CFG > 1")
+	}
+	if has("slg") {
+		if err := checkSLG(p.Get("slg")); err != nil {
+			return err
+		}
+	}
+	if err := checkAudio(p.Get("audio")); err != nil {
+		return err
+	}
+	switch f := p.Get("format"); f {
+	case "wav", "flac", "mp3":
+		if !has("dub") {
+			return Errf("audio-only output needs Dub a video", "纯音频输出需要配合“视频配音”")
+		}
+	case "png", "jpg", "webp":
+		if has("dub") {
+			return Errf("dubbing produces a video or an audio file, not an image", "配音只能输出视频或音频，不能输出图片")
+		}
 	}
 	if has("dwd-adapter") && num("cfg") > 1 {
 		return Errf("DWD adapter needs CFG <= 1", "DWD 适配器要求 CFG <= 1")
@@ -261,6 +285,61 @@ func validateRender(p Params) error {
 		if has("dwd-adapter") {
 			return Errf("DWD adapter cannot be windowed", "DWD 适配器不支持分窗")
 		}
+	}
+	return nil
+}
+
+var (
+	slgBlocks = regexp.MustCompile(`^\d+(\.\.\d+)?(,\d+(\.\.\d+)?)*$`)
+	slgMod    = regexp.MustCompile(`^(scale=\d+(\.\d+)?|range=\d+(\.\d+)?\.\.\d+(\.\d+)?|rescale=\d+(\.\d+)?)$`)
+	audioSpan = regexp.MustCompile(`^\d+(\.\d+)?(ms|s)-\d+(\.\d+)?(ms|s)$`)
+)
+
+// checkSLG validates "<blocks>[:scale=f][:range=a..b][:rescale=f]" with blocks 0..49.
+func checkSLG(v string) error {
+	bad := Errf("skip-layer guidance looks like 7,8,9:scale=2.5:range=0.1..0.5 (blocks 0-49)",
+		"跳层引导的格式如 7,8,9:scale=2.5:range=0.1..0.5（块序号 0–49）")
+	parts := strings.Split(v, ":")
+	if !slgBlocks.MatchString(parts[0]) {
+		return bad
+	}
+	for _, r := range strings.FieldsFunc(parts[0], func(c rune) bool { return c == ',' }) {
+		lo, hi, _ := strings.Cut(r, "..")
+		a, _ := strconv.Atoi(lo)
+		b := a
+		if hi != "" {
+			b, _ = strconv.Atoi(hi)
+		}
+		if a > 49 || b > 49 || b < a {
+			return bad
+		}
+	}
+	for _, m := range parts[1:] {
+		if !slgMod.MatchString(m) {
+			return bad
+		}
+	}
+	return nil
+}
+
+// AudioBase splits "<mode|path>[:<start>-<end>]" into its two parts.
+func AudioBase(v string) (base, span string) {
+	base, span, _ = strings.Cut(v, ":")
+	return
+}
+
+// checkAudio validates the optional time window of --audio, which locks only
+// that part of the input track. It needs a real track, not generate or none.
+func checkAudio(v string) error {
+	base, span := AudioBase(v)
+	if span == "" {
+		return nil
+	}
+	if !audioSpan.MatchString(span) {
+		return Errf("the audio window looks like 0.4s-2.8s or 400ms-2800ms", "音频时间窗的格式如 0.4s-2.8s 或 400ms-2800ms")
+	}
+	if base == "generate" || base == "none" {
+		return Errf("an audio window needs an audio file or forced", "音频时间窗需要配合音频文件或 forced 使用")
 	}
 	return nil
 }
