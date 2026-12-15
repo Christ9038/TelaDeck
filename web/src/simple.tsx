@@ -97,6 +97,8 @@ type State = {
   moreFirst?: string[] // further first frames for image-to-video
   refNotes?: string[] // who or what each reference picture is, parallel to refs
   voiceNote?: string // who speaks with the voice sample
+  noClipSound?: boolean // continuing a video without carrying its sound along
+  audioOnly?: boolean // dubbing to a sound file instead of a video
 }
 const initial: State = {
   feature: 't2v', prompt: '', first: '', last: '', refs: [''], video: '', character: '', who: '',
@@ -140,7 +142,7 @@ function Choices<T extends string | number>({ label, options, value, onChange, n
 }
 
 /** The prompt format each video feature calls for. */
-const promptModes: Record<Feature, string> = { t2v: 't2va', i2v: 'i2va', fl2va: 'fl2va', ref2va: 'ref2va', remake: 'ref2va', t2i: '', avatar: '' }
+const promptModes: Record<Feature, string> = { t2v: 't2va', i2v: 'i2va', fl2va: 'fl2va', ref2va: 'ref2va', remake: 'ref2va', t2i: '', avatar: '', extend: '', dub: '' }
 
 export function Create() {
   const { t, lang, setLevel, models: installedFiles } = useApp()
@@ -156,7 +158,11 @@ export function Create() {
   const [audioSeconds, setAudioSeconds] = useState(0)
   const f = s.feature
   const still = f === 't2i'
-  const custom = f !== 'remake' && (still ? s.image : s.quality) === 'custom'
+  const extend = f === 'extend'
+  const dub = f === 'dub'
+  // These two start from a clip, which decides the size, so no ratio or quality is asked.
+  const clip = extend || dub
+  const custom = f !== 'remake' && !clip && (still ? s.image : s.quality) === 'custom'
   const size = custom ? `${s.width}x${s.height}`
     : f === 'remake' ? remakeSize(s.quality === 'custom' ? '768p' : s.quality)
       : still ? imageSize(s.ratio, s.image as ImageSize) : videoSize(s.ratio, s.quality as Quality)
@@ -197,12 +203,13 @@ export function Create() {
   const needAssets =
     f === 'i2v' && !first ? t('needFirst') : f === 'fl2va' && !(first && last) ? t('needBoth')
       : f === 'ref2va' && !refs.length ? t('needRef') : f === 'remake' && !(s.video && s.character) ? t('needSwap')
-        : avatar && !(first && s.audio) ? t('needAvatar') : ''
+        : avatar && !(first && s.audio) ? t('needAvatar') : extend && !s.video ? t('needExtend') : dub && !s.video ? t('needDub') : ''
   const need =
     needAssets ? needAssets
         : f !== 'remake' && !avatar && !s.prompt.trim() ? t('needPrompt') : badSize ? t('needSize')
           : avatar ? (speech ? '' : t('readingAudio'))
-            : !still && f !== 'remake' && !(Number(s.seconds) > 0) ? t('needSeconds') : (s.sound === 'file' || voice) && !still && !s.audio ? t('needAudio') : ''
+            : extend && videoSeconds > 0 && Number(s.seconds) <= videoSeconds ? t('needLonger')
+            : !still && f !== 'remake' && !dub && !(Number(s.seconds) > 0) ? t('needSeconds') : (s.sound === 'file' || voice) && !still && !clip && !s.audio ? t('needAudio') : ''
 
   const values = (): Values => {
     // A step count of one's own replaces the preset's fixed schedule.
@@ -214,12 +221,14 @@ export function Create() {
     ...(plain ? withoutTurbo(preset, steps, added) : { ...(own ? { ...rest, steps } : preset), ...(lora.length && { lora }) }),
     // tela always needs a prompt; a swap has an obvious one.
     prompt: s.prompt.trim() || (f === 'remake' ? swapPrompt((s.who ?? '').trim().replace(/^the\s+/i, '')) : avatar ? avatarPrompt : ''),
-    size,
+    ...(!clip && { size }),
     seed: s.fixed ? s.seed : '-1',
-    ...(!still && f !== 'remake' && { frames: String(frames) }),
-    ...(!still && !avatar && s.sound === 'none' && { audio: 'none' }),
+    ...(!still && f !== 'remake' && !dub && { frames: String(frames) }),
+    ...(!still && !avatar && !clip && s.sound === 'none' && { audio: 'none' }),
     ...(!still && voice && { audio: 'generate' }),
-    ...(!still && (avatar || s.sound === 'file') && { audio: s.audio }),
+    ...(!still && (avatar || (!clip && s.sound === 'file')) && { audio: s.audio }),
+    ...(extend && s.video && { extend: [`${s.video}${s.noClipSound ? ':no-audio' : ''}`] }),
+    ...(dub && s.video && { dub: s.video, ...(s.audioOnly && { format: 'wav' }) }),
     ...(first && { 'first-frame': first }),
     ...(last && { 'last-frame': last }),
     ...(refs.length && { ref: refs }),
@@ -265,7 +274,7 @@ export function Create() {
   }
   const shape = (w: number, h: number) => set({ ratio: nearestRatio(w, h) })
   const history = useApi<Job[]>('/api/jobs').data
-  const seconds = !still ? estimateRender(history, values() as Record<string, string | string[] | undefined>) : 0
+  const seconds = !still && !clip ? estimateRender(history, values() as Record<string, string | string[] | undefined>) : 0
 
   return (
     <>
@@ -328,22 +337,37 @@ export function Create() {
             <Asset label={t('character')} accept="image" value={s.character} onChange={(character) => set({ character })} />
           </div>
         )}
+        {extend && (
+          <>
+            <Asset label={t('extendClip')} accept="video" value={s.video} onDuration={setVideoSeconds} onChange={(video) => { setVideoSeconds(0); set({ video }) }} />
+            <label className="check"><input type="checkbox" checked={!s.noClipSound} onChange={(e) => set({ noClipSound: !e.target.checked })} />{t('extendKeepSound')}</label>
+            <p className="muted">{t('extendNote')}</p>
+          </>
+        )}
+        {dub && (
+          <>
+            <Asset label={t('dubClip')} accept="video" value={s.video} onChange={(video) => set({ video })} />
+            <Choices label={t('dubOut')} options={['video', 'audio'] as const} value={s.audioOnly ? 'audio' : 'video'} onChange={(v) => set({ audioOnly: v === 'audio' })}
+              name={(v) => t(v === 'audio' ? 'dubAudio' : 'dubVideo')} />
+            <p className="muted">{t('dubNote')}</p>
+          </>
+        )}
         {f === 'remake' && (
           <label className="field">{t('swapWho')}
             <input value={s.who ?? ''} placeholder={t('swapWhoHint')} onChange={(e) => set({ who: e.target.value })} />
             <small>{t('swapWhoNote')}</small>
           </label>
         )}
-        <label className="field">{t(avatar ? 'actingPrompt' : s.multi ? 'ideasPrompt' : 'prompt')}
-          <textarea rows={avatar ? 3 : 6} placeholder={f === 'remake' || avatar ? t('optional') : t(s.multi ? 'ideasHint' : 'ideaHint')} value={s.prompt} onChange={(e) => set({ prompt: e.target.value })} />
+        <label className="field">{t(avatar ? 'actingPrompt' : dub ? 'dubPrompt' : s.multi ? 'ideasPrompt' : 'prompt')}
+          <textarea rows={avatar ? 3 : 6} placeholder={f === 'remake' || avatar ? t('optional') : dub && !s.multi ? t('dubHint') : t(s.multi ? 'ideasHint' : 'ideaHint')} value={s.prompt} onChange={(e) => set({ prompt: e.target.value })} />
         </label>
         {unused.length > 0 && <p className="warn">{t('unusedRefs').replace('{list}', unused.join(' '))}</p>}
-        {!still && !avatar && !s.multi && (
+        {!still && !avatar && !clip && !s.multi && (
           <PromptAssistant key={f} simple={{ mode: promptModes[f], idea: s.prompt }} blocked={needAssets}
             inputs={{ refs, refNotes, firstFrame: first, lastFrame: last, seconds: f === 'remake' ? videoSeconds || undefined : frames / 24 }} onUse={(prompt, seconds) => set(f === 'remake' || !(seconds > 0) ? { prompt } : { prompt, seconds: String(seconds) })} />
         )}
-        {f !== 'remake' && !custom && <Choices label={t('ratio')} options={ratios} value={s.ratio} onChange={(ratio) => set({ ratio })} />}
-        {still ? (
+        {f !== 'remake' && !clip && !custom && <Choices label={t('ratio')} options={ratios} value={s.ratio} onChange={(ratio) => set({ ratio })} />}
+        {clip ? null : still ? (
           <Choices label={t('quality')} options={[...imageSizes, 'custom' as const]} value={s.image} onChange={(image) => set({ image })}
             name={(q) => (q === 'custom' ? t('custom') : `${q} · ${imageSize(s.ratio, q).replace('x', '×')}`)} />
         ) : (
@@ -357,13 +381,13 @@ export function Create() {
             <small>{t('multiple32')}</small>
           </div>
         )}
-        {!still && width > 1344 * 1.05 && height > 768 * 1.05 || (!still && f === 'remake' && ['1080p', '1440p', '2160p'].includes(s.quality)) ? <small>{t('aboveNative')}</small> : null}
+        {!clip && !still && width > 1344 * 1.05 && height > 768 * 1.05 || (!still && f === 'remake' && ['1080p', '1440p', '2160p'].includes(s.quality)) ? <small>{t('aboveNative')}</small> : null}
         {avatar && speech > 0 && (
           <p className="muted">{t('speechLength')} {speech.toFixed(1)} s → {frames} {t('frames')} · {(frames / 24).toFixed(1)} s{frames > 362 && ` · ${t('slowNote')}`}</p>
         )}
-        {!still && !avatar && f !== 'remake' && (
+        {!still && !avatar && f !== 'remake' && !dub && (
           <>
-            <Choices label={t('duration')} options={lengths.map(String)} value={s.seconds} onChange={(seconds) => set({ seconds })} name={(n) => `${n} s`} />
+            <Choices label={t(extend ? 'extendTotal' : 'duration')} options={lengths.map(String)} value={s.seconds} onChange={(seconds) => set({ seconds })} name={(n) => `${n} s`} />
             <div className="row">
               <span>{t('customSeconds')}</span>
               <input type="number" min="1" step="any" style={{ width: 110 }} value={s.seconds} onChange={(e) => set({ seconds: e.target.value })} />
@@ -373,7 +397,7 @@ export function Create() {
           </>
         )}
         {f === 'remake' && <p className="muted">{t('remakeLength')}</p>}
-        {!still && !avatar && (
+        {!still && !avatar && !clip && (
           <>
             <Choices label={t('sound')} options={f === 'ref2va' ? ['auto', 'none', 'file', 'voice'] as const : ['auto', 'none', 'file'] as const} value={s.sound} onChange={(sound) => set({ sound })}
               name={(v) => t(v === 'auto' ? (f === 'remake' ? 'soundOriginal' : 'soundAuto') : v === 'none' ? 'soundNone' : v === 'voice' ? 'soundVoice' : 'soundFile')} />

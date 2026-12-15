@@ -316,6 +316,11 @@ func TestDubWritesAudioAndNewFlagPathsAreConfined(t *testing.T) {
 	if !slices.Contains(j.Command, "--dub="+clip) || slices.Contains(j.Command, "--frames=1") {
 		t.Errorf("command %v", j.Command)
 	}
+	// What the "Continue a video" card submits: no size, the clip's own sound dropped.
+	ext := e.wait(e.submit(`{"type":"render","params":{"prompt":"rain stops","extend":["`+clip+`:no-audio"],"frames":"124","audio":"generate","seed":"5"}}`).ID, jobs.Completed)
+	if !slices.Contains(ext.Command, "--extend="+clip+":no-audio") || !slices.Contains(ext.Command, "--audio=generate") {
+		t.Errorf("extend command %v", ext.Command)
+	}
 	for _, p := range []string{
 		`{"prompt":"x","extend":["/etc/clip.mp4:39"]}`,
 		`{"prompt":"x","dub":"/etc/clip.mp4"}`,

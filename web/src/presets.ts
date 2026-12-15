@@ -45,7 +45,7 @@ export function fit(values: Values, installed: string[]): Values {
   return !installed.includes(want) && installed.includes(int8For[want]) ? toInt8(values) : values
 }
 
-export type Feature = 't2v' | 'i2v' | 'fl2va' | 'ref2va' | 't2i' | 'remake' | 'avatar'
+export type Feature = 't2v' | 'i2v' | 'fl2va' | 'ref2va' | 't2i' | 'remake' | 'avatar' | 'extend' | 'dub'
 export const features: { id: Feature; icon: string; values: Values }[] = [
   { id: 't2v', icon: '🎬', values: lightx },
   { id: 'i2v', icon: '🖼️', values: lightx },
@@ -54,10 +54,13 @@ export const features: { id: Feature; icon: string; values: Values }[] = [
   { id: 't2i', icon: '📷', values: stillImage },
   { id: 'remake', icon: '🎭', values: swap },
   { id: 'avatar', icon: '🗣️', values: lightx },
+  // Both take a clip: the size and length come from it, so neither sets them.
+  { id: 'extend', icon: '⏩', values: lightx },
+  { id: 'dub', icon: '🔊', values: reference },
 ]
 
 /** The step count each feature's distilled model or LoRA is made for; 25 for the base model without one. */
-export const defaultSteps = (feature: Feature, noTurbo = false) => (noTurbo ? 25 : ['ref2va', 't2i', 'remake'].includes(feature) ? 6 : 8)
+export const defaultSteps = (feature: Feature, noTurbo = false) => (noTurbo ? 25 : ['ref2va', 't2i', 'remake', 'dub'].includes(feature) ? 6 : 8)
 export const stepChoices = [4, 6, 8, 10, 12, 16, 25, 32]
 
 /**
