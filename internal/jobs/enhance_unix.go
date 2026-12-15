@@ -5,6 +5,7 @@ package jobs
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -16,17 +17,33 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/creack/pty"
+
 	"teladeck/internal/schema"
 )
 
-var seedvr2Weights = map[string]string{
-	"7b": "seedvr2_7b_int8_convrot.safetensors", "7b-sharp": "seedvr2_7b_sharp_int8_convrot.safetensors",
-	"3b": "seedvr2_3b_int8_convrot.safetensors",
+type tools struct{ ffmpeg, ffprobe, tela, rife, ckpt, vae, rifeModel string }
+
+var upscalerSupport sync.Map // "path\x00mtime" -> bool
+
+// HasUpscaler tells whether this tela knows --upscaler (0.5.19 and later). The
+// answer is kept per binary, so a rebuilt tela is asked again.
+func HasUpscaler(bin string) bool {
+	st, err := os.Stat(bin)
+	if err != nil {
+		return false
+	}
+	key := bin + "\x00" + st.ModTime().String()
+	if v, ok := upscalerSupport.Load(key); ok {
+		return v.(bool)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	out, _ := exec.CommandContext(ctx, bin, "render", "--help").CombinedOutput()
+	ok := strings.Contains(string(out), "--upscaler")
+	upscalerSupport.Store(key, ok)
+	return ok
 }
-
-const seedvr2VAE = "seedvr2_ema_vae_fp16.safetensors"
-
-type tools struct{ ffmpeg, ffprobe, sdcli, rife, dit, vae, rifeModel string }
 
 // resolveTools finds every program and weight the request needs, and names all
 // that are missing at once.
@@ -38,18 +55,25 @@ func (m *Manager) resolveTools(o Options) (tools, error) {
 		add("ffmpeg and ffprobe are not installed", "未找到 ffmpeg 和 ffprobe")
 	}
 	if o.UpHeight > 0 {
-		if t.sdcli = m.cfg.SDCli(); t.sdcli == "" {
-			add("sd-cli (stable-diffusion.cpp) was not found; set TELADECK_SDCLI or place it in "+m.cfg.Tools(),
-				"未找到 sd-cli（stable-diffusion.cpp）；请设置 TELADECK_SDCLI，或放到 "+m.cfg.Tools())
+		if bin, err := exec.LookPath(m.cfg.TelaBin); err != nil {
+			add("tela was not found: "+m.cfg.TelaBin, "未找到 tela："+m.cfg.TelaBin)
+		} else if t.tela = bin; !HasUpscaler(bin) {
+			add("this tela has no --upscaler; update it to 0.5.19 or later", "这个 tela 不支持 --upscaler，请升级到 0.5.19 或更新版本")
 		}
-		name, ok := seedvr2Weights[o.UpModel]
+		up, ok := Upscalers[o.UpModel]
 		if !ok {
 			add("unknown upscaler model "+o.UpModel, "未知的放大模型 "+o.UpModel)
-		} else if t.dit = m.cfg.SeedVR2File("diffusion_models", name); t.dit == "" {
-			add("SeedVR2 weights "+name+" are missing; download them on the Models page", "缺少 SeedVR2 权重 "+name+"，请在模型页下载")
-		}
-		if t.vae = m.cfg.SeedVR2File("vae", seedvr2VAE); t.vae == "" {
-			add("SeedVR2 weights "+seedvr2VAE+" are missing; download them on the Models page", "缺少 SeedVR2 权重 "+seedvr2VAE+"，请在模型页下载")
+		} else {
+			if t.ckpt = m.cfg.UpscalerFile("diffusion_models", up.File); t.ckpt == "" {
+				add("upscaler weights "+up.File+" are missing; download them on the Models page", "缺少放大模型权重 "+up.File+"，请在模型页下载")
+			}
+			if t.vae = m.cfg.UpscalerFile("vae", up.VAE); t.vae == "" {
+				add("upscaler weights "+up.VAE+" are missing; download them on the Models page", "缺少放大模型权重 "+up.VAE+"，请在模型页下载")
+			}
+			// tela splits its upscaler spec at colons.
+			if strings.Contains(t.ckpt+t.vae, ":") {
+				add("the upscaler weights must not sit in a folder with ':' in its name", "放大模型权重所在的路径不能含有冒号")
+			}
 		}
 	}
 	if o.FPS > 0 {
@@ -86,6 +110,8 @@ func (t *tail) Write(p []byte) (int, error) {
 
 func (t *tail) String() string { t.mu.Lock(); defer t.mu.Unlock(); return string(t.buf) }
 
+const oomHint = " — 显存不足：请降低放大目标、减小分块或显存预算，或关闭其他占用显存的程序 / out of GPU memory: lower the target size, use tiles or a smaller VRAM budget, or close other GPU programs"
+
 var barLine = regexp.MustCompile(`[|=>\s]{6,}`)
 
 // reason picks the lines of a failed tool's output that explain it.
@@ -114,7 +140,7 @@ func reason(out string) string {
 		msg = msg[:600] + "…"
 	}
 	if strings.Contains(out, "out of memory") {
-		msg += " — 显存不足：请降低放大目标、时间窗口，或关闭其他占用显存的程序 / out of GPU memory: lower the target size or window, or close other GPU programs"
+		msg += oomHint
 	}
 	return msg
 }
@@ -145,8 +171,10 @@ func (r *runner) stage(s string) {
 	r.m.update(r.job.ID, false, func(j *Job) { j.Stage = s })
 }
 
-func (r *runner) advance(cost float64) {
-	r.done += cost
+func (r *runner) advance(cost float64) { r.advanceTo(r.done + cost) }
+
+func (r *runner) advanceTo(done float64) {
+	r.done = max(r.done, done)
 	pct := min(int(100*r.done/max(r.total, 1)), 99)
 	r.m.update(r.job.ID, false, func(j *Job) { j.Progress = pct })
 }
@@ -246,7 +274,8 @@ func freeBytes(dir string) (int64, error) {
 
 func gib(n int64) string { return fmt.Sprintf("%.1f GB", float64(n)/(1<<30)) }
 
-// runEnhance performs an enhance job: extract, upscale, interpolate, encode.
+// runEnhance performs an enhance job: upscale with tela, then interpolate and
+// encode, or only fit the result to the target.
 func (m *Manager) runEnhance(ctx context.Context, job Job, dir string) error {
 	log, err := os.OpenFile(filepath.Join(dir, "log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
@@ -265,7 +294,7 @@ func (m *Manager) runEnhance(ctx context.Context, job Job, dir string) error {
 	if err := os.MkdirAll(r.work, 0o700); err != nil {
 		return err
 	}
-	// Frames are large; never leave them behind, whatever happens.
+	// Intermediate clips and frames are large; never leave them behind.
 	defer os.RemoveAll(r.work)
 	out := filepath.Join(dir, "out")
 	if err := os.MkdirAll(out, 0o700); err != nil {
@@ -279,13 +308,6 @@ func (m *Manager) runEnhance(ctx context.Context, job Job, dir string) error {
 		return err
 	}
 	r.say("source: %dx%d, %.3f fps, %d frames", media.W, media.H, media.FPS, media.Frames)
-
-	// Extract.
-	r.stage("extract")
-	cur := filepath.Join(r.work, "f0")
-	if err := os.MkdirAll(cur, 0o700); err != nil {
-		return err
-	}
 	plan, err := makePlan(media, o)
 	if err != nil {
 		return err
@@ -295,153 +317,244 @@ func (m *Manager) runEnhance(ctx context.Context, job Job, dir string) error {
 		return bilingual(fmt.Sprintf("not enough disk space: about %s needed, %s free", gib(need), gib(free)),
 			fmt.Sprintf("磁盘空间不足：约需 %s，可用 %s", gib(need), gib(free)))
 	}
-	if err := r.run(r.tools.ffmpeg, "-v", "error", "-y", "-i", input, "-an", "-fps_mode", "passthrough",
-		"-pix_fmt", "rgb24", "-compression_level", "1", filepath.Join(cur, "%06d.png")); err != nil {
-		return err
-	}
-	n := countFiles(cur)
-	if n == 0 {
-		return fmt.Errorf("no frames could be read from the source / 无法从来源读出画面")
-	}
-	if n != media.Frames {
-		media.Frames = n
-		if plan, err = makePlan(media, o); err != nil {
-			return err
-		}
-	}
 
 	// Progress is weighted by the work each stage does.
-	w, h := media.W, media.H
-	r.total = costIO(n, w, h) * 2
+	family := Upscalers[o.UpModel].Family
+	r.total = costIO(media.Frames, media.W, media.H)
 	for _, p := range plan.Passes {
-		r.total += costUpscale(n, p.W, p.H)
+		r.total += costUpscale(family, media.Frames, p.W, p.H)
 	}
-	if plan.FramesOut != n {
-		r.total += costRife(plan.FramesOut, plan.OutW, plan.OutH)
-	}
-	r.advance(costIO(n, w, h))
-
-	for i, p := range plan.Passes {
-		next := filepath.Join(r.work, fmt.Sprintf("f%d", i+1))
-		if err := os.MkdirAll(next, 0o700); err != nil {
-			return err
-		}
-		if err := r.upscale(cur, next, n, w, h, p, i+1, len(plan.Passes)); err != nil {
-			return err
-		}
-		os.RemoveAll(cur)
-		cur, w, h = next, p.W, p.H
+	if plan.FramesOut != plan.FramesIn {
+		r.total += costIO(media.Frames, media.W, media.H) + costRife(plan.FramesOut, plan.OutW, plan.OutH)
 	}
 
-	pattern := filepath.Join(cur, "%06d.png")
-	if plan.FramesOut != n {
-		next := filepath.Join(r.work, "fi")
-		if err := os.MkdirAll(next, 0o700); err != nil {
-			return err
-		}
-		if err := r.interpolate(cur, next, plan.FramesOut, w, h); err != nil {
-			return err
-		}
-		os.RemoveAll(cur)
-		cur, pattern = next, filepath.Join(next, "%08d.png")
-	}
-
-	r.stage("encode")
-	r.say("encoding %d frames at %s fps", plan.FramesOut, plan.RateOut)
+	// Upscale. Every run takes a whole clip, and tela keeps its frame rate and audio.
+	cur, cm := input, media
+	ext := ".mp4"
 	if image {
-		return os.Rename(filepath.Join(cur, "000001.png"), filepath.Join(out, "result.png"))
+		ext = ".png"
 	}
-	if err := r.encode(pattern, input, media, plan, filepath.Join(out, "result.mp4")); err != nil {
-		return err
+	// The last run's file is the result when nothing re-encodes it afterwards (dropping the audio only copies the video).
+	deliver := !plan.Fit && o.FPS == 0
+	for i, pass := range plan.Passes {
+		dst := filepath.Join(r.work, fmt.Sprintf("up%d%s", i+1, ext))
+		crf := "10"
+		if i == len(plan.Passes)-1 && deliver {
+			crf = o.CRF
+		}
+		r.stage(fmt.Sprintf("upscale:%d/%d", i+1, len(plan.Passes)))
+		r.say("upscale pass %d/%d: %dx%d → %dx%d", i+1, len(plan.Passes), cm.W, cm.H, pass.W, pass.H)
+		if err := r.upscale(cur, dst, crf, image, costUpscale(family, cm.Frames, pass.W, pass.H)); err != nil {
+			return err
+		}
+		if cur != input {
+			os.Remove(cur)
+		}
+		cur = dst
+		if cm, err = r.probe(cur, image); err != nil {
+			return err
+		}
 	}
-	r.advance(costIO(plan.FramesOut, plan.OutW, plan.OutH))
+	if len(plan.Passes) > 0 {
+		// Judge the real size: tela may round it.
+		plan.Fit = cm.W != plan.OutW || cm.H != plan.OutH
+		r.say("upscaled: %dx%d", cm.W, cm.H)
+	}
+
+	result := filepath.Join(out, "result"+ext)
+	if o.FPS > 0 && !image {
+		return r.interpolateClip(cur, input, media, cm, plan, result)
+	}
+	r.stage("encode")
+	if plan.Fit || (!image && !o.KeepAudio) {
+		return r.finish(cur, result, plan, image)
+	}
+	return os.Rename(cur, result)
+}
+
+// upscale runs tela over a clip or an image under a pseudo terminal, reading
+// its live HUD for progress.
+func (r *runner) upscale(in, dst, crf string, image bool, cost float64) error {
+	o := r.opts
+	args := []string{"render", "-i", in, "--upscaler", r.upscalerSpec(), "-o", dst, "--preview", "on"}
+	if !image {
+		args = append(args, "--crf", crf)
+	}
+	if o.VRAM != "" && o.VRAM != "auto" {
+		args = append(args, "--vram-budget", o.VRAM)
+	}
+	r.say("$ tela %s", strings.Join(args, " "))
+	cmd := exec.Command(r.tools.tela, args...)
+	cmd.Dir = r.work
+	cmd.Env = append(r.m.cfg.Environ("TERM=xterm-256color", "TELA_PREVIEW_PROTO=ansi", "COLORTERM=truecolor"), r.gpu...)
+	tty, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: TermCols, Rows: TermRows})
+	if err != nil {
+		return fmt.Errorf("cannot start %s: %w", r.tools.tela, err)
+	}
+	defer tty.Close()
+	exited := make(chan struct{})
+	go func() {
+		select {
+		case <-exited:
+			return
+		case <-r.ctx.Done():
+		}
+		// pty.Start makes the child a session leader, so -pid reaches ffmpeg too.
+		syscall.Kill(-cmd.Process.Pid, syscall.SIGINT)
+		select {
+		case <-exited:
+		case <-time.After(5 * time.Second):
+			syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		}
+	}()
+
+	base := r.done
+	buf := make([]byte, 32<<10)
+	tailText := ""
+	written := 0
+	for {
+		n, rerr := tty.Read(buf)
+		if n > 0 {
+			chunk := append([]byte(nil), buf[:n]...)
+			if written < maxLog {
+				r.log.Write(chunk)
+				written += n
+			}
+			r.m.mu.Lock()
+			r.m.publish(Event{ID: r.job.ID, Log: chunk})
+			r.m.mu.Unlock()
+			tailText += string(chunk)
+			if len(tailText) > 64<<10 {
+				tailText = tailText[len(tailText)-32<<10:]
+			}
+			if found := stepRe.FindAllStringSubmatch(Strip(tailText), -1); found != nil {
+				last := found[len(found)-1]
+				step, _ := strconv.Atoi(last[1])
+				steps, _ := strconv.Atoi(last[2])
+				if steps > 0 {
+					// The HUD shows the step in progress, so count finished ones.
+					r.advanceTo(base + cost*float64(max(step-1, 0))/float64(steps))
+				}
+			}
+		}
+		if rerr != nil {
+			break
+		}
+	}
+	err = cmd.Wait()
+	close(exited)
+	if r.ctx.Err() != nil {
+		return r.ctx.Err()
+	}
+	if err != nil {
+		msg := failureReason(Strip(tailText), err)
+		if strings.Contains(strings.ToLower(tailText), "out of memory") {
+			msg += oomHint
+		}
+		return errors.New(msg)
+	}
+	r.advanceTo(base + cost)
 	return nil
 }
 
-func linkOrCopy(src, dst string) error {
-	if err := os.Link(src, dst); err == nil {
-		return nil
+// upscalerSpec is the --upscaler value: the checkpoint and VAE by path, the scale
+// and the model's own knobs.
+func (r *runner) upscalerSpec() string {
+	o := r.opts
+	up := Upscalers[o.UpModel]
+	spec := []string{r.tools.ckpt, "x2", "vae=" + r.tools.vae}
+	if o.Seed != "" {
+		spec = append(spec, "seed="+o.Seed)
 	}
-	b, err := os.ReadFile(src)
-	if err != nil {
-		return err
+	if up.Family == "relayvsr" {
+		if d, err := strconv.ParseFloat(o.Detail, 64); err == nil && d != 1 {
+			spec = append(spec, "detail="+strconv.FormatFloat(d, 'f', -1, 64))
+		}
+	} else {
+		if o.ColorFix != "" && o.ColorFix != "lab" {
+			spec = append(spec, "color-fix="+o.ColorFix)
+		}
+		if o.Batch > 0 {
+			spec = append(spec, "batch="+strconv.Itoa(o.Batch))
+		}
+		if o.Overlap > 0 {
+			spec = append(spec, "overlap="+strconv.Itoa(o.Overlap))
+		}
+		if n, err := strconv.Atoi(o.Tile); err == nil && n > 0 {
+			spec = append(spec, "tile="+strconv.Itoa(n))
+		}
 	}
-	return os.WriteFile(dst, b, 0o600)
+	return strings.Join(spec, ":")
 }
 
-// upscale runs SeedVR2 over a folder of frames in chunks and writes the result
-// frames, blending any overlap between chunks linearly.
-func (r *runner) upscale(in, out string, n, inW, inH int, pass Pass, k, passes int) error {
+// finish writes the result from an upscaled file: scaled to the exact target when
+// the passes landed elsewhere, and without audio when asked.
+func (r *runner) finish(src, dst string, pl Plan, image bool) error {
 	o := r.opts
-	script := filepath.Join(r.dir, fmt.Sprintf("upscale-%d.dgl", k))
-	if err := os.WriteFile(script, []byte(scriptFor(o, pass.W, pass.H)), 0o600); err != nil {
+	args := []string{"-v", "error", "-y", "-i", src}
+	if pl.Fit {
+		args = append(args, "-vf", fmt.Sprintf("scale=%d:%d:flags=lanczos", pl.OutW, pl.OutH))
+	}
+	switch {
+	case image:
+	case pl.Fit:
+		args = append(args, "-map", "0:v:0")
+		if o.KeepAudio {
+			args = append(args, "-map", "0:a?", "-c:a", "copy")
+		}
+		args = append(args, "-c:v", "libx264", "-preset", o.Preset, "-crf", o.CRF, "-pix_fmt", "yuv420p", "-movflags", "+faststart")
+	default:
+		args = append(args, "-map", "0:v:0", "-c:v", "copy", "-movflags", "+faststart")
+		if o.KeepAudio {
+			args = append(args, "-map", "0:a?", "-c:a", "copy")
+		}
+	}
+	return r.run(r.tools.ffmpeg, append(args, dst)...)
+}
+
+// interpolateClip unpacks a clip into frames, runs RIFE and encodes the result,
+// with the audio of the original.
+func (r *runner) interpolateClip(clip, original string, media, cm Media, pl Plan, dst string) error {
+	r.stage("extract")
+	frames := filepath.Join(r.work, "f0")
+	if err := os.MkdirAll(frames, 0o700); err != nil {
 		return err
 	}
-	list := chunks(n, chunkSize(o, inW, inH), o.Overlap)
-	r.say("upscale pass %d/%d: %dx%d → %dx%d, %d frames in %d runs", k, passes, inW, inH, pass.W, pass.H, n, len(list))
-	frame := func(dir string, i int) string { return filepath.Join(dir, fmt.Sprintf("%06d.png", i)) }
-	var prev Chunk
-	var prevDir string
-	written := 0
-	for ci, c := range list {
-		r.stage(fmt.Sprintf("upscale:%d/%d:%d/%d", k, passes, ci+1, len(list)))
-		src := filepath.Join(r.work, "chunk-in")
-		os.RemoveAll(src)
-		if err := os.MkdirAll(src, 0o700); err != nil {
-			return err
-		}
-		for i := 0; i < c.N; i++ {
-			if err := linkOrCopy(frame(in, c.Start+i+1), frame(src, i+1)); err != nil {
-				return err
-			}
-		}
-		avi := filepath.Join(r.work, "chunk.avi")
-		os.Remove(avi)
-		if err := r.run(r.tools.sdcli, "-M", "dgl", "--script", script,
-			"--dgl-arg", "dit_path="+r.tools.dit, "--dgl-arg", "vae_path="+r.tools.vae,
-			"--dgl-arg", "input_path="+src, "--dgl-arg", "output_path="+avi,
-			"--dgl-arg", "window_size="+strconv.Itoa(o.Window), "--dgl-arg", "seed="+o.Seed,
-			"--dgl-arg", "out_w="+strconv.Itoa(pass.W), "--dgl-arg", "out_h="+strconv.Itoa(pass.H)); err != nil {
-			return err
-		}
-		cdir := filepath.Join(r.work, fmt.Sprintf("c%d-%d", k, ci))
-		if err := os.MkdirAll(cdir, 0o700); err != nil {
-			return err
-		}
-		if err := r.run(r.tools.ffmpeg, "-v", "error", "-y", "-i", avi, "-compression_level", "1", filepath.Join(cdir, "%06d.png")); err != nil {
-			return err
-		}
-		os.Remove(avi)
-		os.RemoveAll(src)
-		// ffmpeg numbers from 1; a result of the wrong length would shift every later frame.
-		if got := countFiles(cdir); got != c.N {
-			return fmt.Errorf("the upscaler returned %d frames, expected %d / 放大程序返回了 %d 帧，应为 %d 帧", got, c.N, got, c.N)
-		}
-		if ci > 0 {
-			for g := written; g < c.Start; g++ {
-				if err := os.Rename(frame(prevDir, g-prev.Start+1), frame(out, g+1)); err != nil {
-					return err
-				}
-			}
-			overlap := prev.End() - c.Start
-			for g := c.Start; g < prev.End(); g++ {
-				t := float64(g-c.Start+1) / float64(overlap+1)
-				if err := blend(frame(prevDir, g-prev.Start+1), frame(cdir, g-c.Start+1), frame(out, g+1), t); err != nil {
-					return err
-				}
-			}
-			written = prev.End()
-			os.RemoveAll(prevDir)
-		}
-		prev, prevDir = c, cdir
-		r.advance(costUpscale(c.N, pass.W, pass.H))
+	if err := r.run(r.tools.ffmpeg, "-v", "error", "-y", "-i", clip, "-an", "-fps_mode", "passthrough",
+		"-pix_fmt", "rgb24", "-compression_level", "1", filepath.Join(frames, "%06d.png")); err != nil {
+		return err
 	}
-	for g := written; g < prev.End(); g++ {
-		if err := os.Rename(frame(prevDir, g-prev.Start+1), frame(out, g+1)); err != nil {
+	n := countFiles(frames)
+	if n == 0 {
+		return fmt.Errorf("no frames could be read from the source / 无法从来源读出画面")
+	}
+	if n != pl.FramesIn {
+		media.Frames = n
+		var err error
+		if pl, err = makePlan(media, r.opts); err != nil {
 			return err
 		}
+		pl.Fit = cm.W != pl.OutW || cm.H != pl.OutH
 	}
-	os.RemoveAll(prevDir)
+	r.advance(costIO(n, cm.W, cm.H))
+	next := filepath.Join(r.work, "fi")
+	if err := os.MkdirAll(next, 0o700); err != nil {
+		return err
+	}
+	if err := r.interpolate(frames, next, pl.FramesOut, cm.W, cm.H); err != nil {
+		return err
+	}
+	os.RemoveAll(frames)
+
+	r.stage("encode")
+	r.say("encoding %d frames at %s fps", pl.FramesOut, pl.RateOut)
+	// The frames came out of the clip, with its color matrix, not the original's.
+	enc := media
+	enc.Matrix = cm.Matrix
+	if err := r.encode(filepath.Join(next, "%08d.png"), original, enc, pl, dst); err != nil {
+		return err
+	}
+	r.advance(costIO(pl.FramesOut, pl.OutW, pl.OutH))
 	return nil
 }
 
@@ -504,7 +617,9 @@ func (r *runner) encode(pattern, input string, m Media, pl Plan, dst string) err
 		args = append(args, codec...)
 	}
 	var filters []string
-	if pl.OutW%2 == 1 || pl.OutH%2 == 1 {
+	if pl.Fit {
+		filters = append(filters, fmt.Sprintf("scale=%d:%d:flags=lanczos", pl.OutW, pl.OutH))
+	} else if pl.OutW%2 == 1 || pl.OutH%2 == 1 {
 		filters = append(filters, "scale=trunc(iw/2)*2:trunc(ih/2)*2")
 	}
 	// Frames were decoded with the source's own matrix; write them back the same way.

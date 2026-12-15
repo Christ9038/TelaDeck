@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -15,10 +16,15 @@ import (
 // enhanceStatus tells the UI what upscaling and interpolation still need.
 func (s *Server) enhanceStatus(w http.ResponseWriter, _ *http.Request) {
 	c := s.Cfg
-	weights := map[string]bool{"vae": c.SeedVR2File("vae", "seedvr2_ema_vae_fp16.safetensors") != ""}
-	for key, name := range map[string]string{"7b": "seedvr2_7b_int8_convrot.safetensors",
-		"7b-sharp": "seedvr2_7b_sharp_int8_convrot.safetensors", "3b": "seedvr2_3b_int8_convrot.safetensors"} {
-		weights[key] = c.SeedVR2File("diffusion_models", name) != ""
+	weights := map[string]bool{}
+	for _, up := range jobs.Upscalers {
+		weights[up.File] = c.UpscalerFile("diffusion_models", up.File) != ""
+		weights[up.VAE] = c.UpscalerFile("vae", up.VAE) != ""
+	}
+	// Does the configured tela have --upscaler? (0.5.19 and later)
+	nativeUpscaler := false
+	if bin, err := exec.LookPath(c.TelaBin); err == nil {
+		nativeUpscaler = jobs.HasUpscaler(bin)
 	}
 	rife := c.Rife()
 	var rifeModels []string
@@ -34,7 +40,7 @@ func (s *Server) enhanceStatus(w http.ResponseWriter, _ *http.Request) {
 		sort.Strings(rifeModels)
 	}
 	writeJSON(w, 200, map[string]any{
-		"ffmpeg": c.FFmpeg() != "" && c.FFprobe() != "", "sdcli": c.SDCli(), "rife": rife, "rifeModels": rifeModels,
+		"ffmpeg": c.FFmpeg() != "" && c.FFprobe() != "", "upscaler": nativeUpscaler, "rife": rife, "rifeModels": rifeModels,
 		"weights": weights, "toolsDir": c.Tools(),
 	})
 }

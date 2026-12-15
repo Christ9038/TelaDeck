@@ -208,9 +208,6 @@ func (c *Config) program(env string, local []string, name string) string {
 	return ""
 }
 
-// SDCli is stable-diffusion.cpp's command line, which runs SeedVR2.
-func (c *Config) SDCli() string { return c.program("TELADECK_SDCLI", []string{"sd-cli"}, "sd-cli") }
-
 // Rife is the rife-ncnn-vulkan program; its model folders sit beside it.
 func (c *Config) Rife() string {
 	return c.program("TELADECK_RIFE", []string{"rife/ubuntu/rife-ncnn-vulkan", "rife/rife-ncnn-vulkan"}, "rife-ncnn-vulkan")
@@ -219,22 +216,22 @@ func (c *Config) Rife() string {
 func (c *Config) FFmpeg() string  { return c.program("", nil, "ffmpeg") }
 func (c *Config) FFprobe() string { return c.program("", nil, "ffprobe") }
 
-// SeedVR2Dirs lists where SeedVR2 weights may sit, most specific first. It
-// accepts TelaDeck's own folder and a ComfyUI layout.
-func (c *Config) SeedVR2Dirs(kind string) []string {
+// UpscalerDirs lists where upscaler weights may sit, most specific first. It
+// accepts TelaDeck's own folders and a ComfyUI layout.
+func (c *Config) UpscalerDirs(kind string) []string {
 	var dirs []string
-	if v := c.Getenv("TELADECK_SEEDVR2"); v != "" {
+	if v := c.Getenv("TELADECK_UPSCALERS"); v != "" {
 		dirs = append(dirs, v)
 	}
 	for _, root := range c.ModelRoots() {
-		dirs = append(dirs, filepath.Join(root, "seedvr2"), filepath.Join(root, kind))
+		dirs = append(dirs, filepath.Join(root, "seedvr2"), filepath.Join(root, "relayvsr"), filepath.Join(root, kind))
 	}
 	return dirs
 }
 
-// SeedVR2File finds a weight file by name, or returns "".
-func (c *Config) SeedVR2File(kind, name string) string {
-	for _, d := range c.SeedVR2Dirs(kind) {
+// UpscalerFile finds a weight file by name, or returns "".
+func (c *Config) UpscalerFile(kind, name string) string {
+	for _, d := range c.UpscalerDirs(kind) {
 		if st, err := os.Stat(filepath.Join(d, name)); err == nil && !st.IsDir() {
 			return filepath.Join(d, name)
 		}

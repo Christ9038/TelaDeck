@@ -1,4 +1,4 @@
-// Upscaling (SeedVR2) and frame interpolation (RIFE): two cards that post-process
+// Upscaling (tela's native RelayVSR and SeedVR2) and frame interpolation (RIFE): two cards that post-process
 // a finished video or image. The beginner level offers a few tested combinations;
 // the others expose the parameters.
 import { useEffect, useState } from 'react'
@@ -11,15 +11,15 @@ export type Tool = 'upscale' | 'interpolate'
 export const tools: { id: Tool; icon: string }[] = [{ id: 'upscale', icon: '🔍' }, { id: 'interpolate', icon: '🎞️' }]
 
 type Media = { width: number; height: number; fps: number; frames: number; image: boolean; audio?: string }
-type Status = { ffmpeg: boolean; sdcli: string; rife: string; rifeModels: string[]; weights: Record<string, boolean>; toolsDir: string }
+type Status = { ffmpeg: boolean; upscaler: boolean; rife: string; rifeModels: string[]; weights: Record<string, boolean>; toolsDir: string }
 type CatalogItem = { id: string; file: string; ms?: string; url?: string; size: number; state: string; done: number; total: number; error?: string }
 
 type State = {
-  input: string; height: string; model: string; passes: string; window: string; overlap: string; tile: string; seed: string
+  input: string; height: string; model: string; detail: string; colorFix: string; batch: string; overlap: string; tile: string; seed: string; vram: string
   fps: string; rifeModel: string; uhd: boolean; tta: boolean; crf: string; preset: string; keepAudio: boolean; gpu: string
 }
 const base: State = {
-  input: '', height: '0', model: '7b', passes: 'auto', window: '1', overlap: '0', tile: 'auto', seed: '42',
+  input: '', height: '0', model: 'relayvsr', detail: '1', colorFix: 'lab', batch: '0', overlap: '0', tile: 'auto', seed: '42', vram: 'auto',
   fps: '0', rifeModel: 'rife-v4.26', uhd: false, tta: false, crf: '16', preset: 'medium', keepAudio: true, gpu: '0',
 }
 const initial: Record<Tool, State> = { upscale: { ...base, height: '1440' }, interpolate: { ...base, fps: '60' } }
@@ -33,9 +33,9 @@ export function openTool(kind: Tool, input: string, level: Level, navigate: Navi
 
 // Tested combinations for the beginner level.
 const upscalePresets: { key: Key; height: string; model: string }[] = [
-  { key: 'enhPresetFast', height: '1080', model: '7b' },
-  { key: 'enhPresetBalanced', height: '1440', model: '7b' },
-  { key: 'enhPresetUltra', height: '2160', model: '7b' },
+  { key: 'enhPresetFast', height: '1080', model: 'relayvsr' },
+  { key: 'enhPresetBalanced', height: '1440', model: 'relayvsr' },
+  { key: 'enhPresetUltra', height: '2160', model: 'relayvsr' },
   { key: 'enhPresetCrisp', height: '1440', model: '7b-sharp' },
 ]
 const interpolatePresets: { key: Key; fps: string }[] = [
@@ -43,33 +43,38 @@ const interpolatePresets: { key: Key; fps: string }[] = [
 ]
 const heights = ['1080', '1440', '1728', '2160']
 const fpsChoices = ['48', '60', '72', '120']
-const modelNames: Record<string, Key> = { '7b': 'enhModel7b', '7b-sharp': 'enhModel7bSharp', '3b': 'enhModel3b' }
-const weightFiles: Record<string, string> = {
-  vae: 'seedvr2_ema_vae_fp16.safetensors', '7b': 'seedvr2_7b_int8_convrot.safetensors',
-  '7b-sharp': 'seedvr2_7b_sharp_int8_convrot.safetensors', '3b': 'seedvr2_3b_int8_convrot.safetensors',
+const modelNames: Record<string, Key> = { relayvsr: 'enhModelRelay', '7b': 'enhModel7b', '7b-sharp': 'enhModel7bSharp', '3b': 'enhModel3b' }
+const vramChoices = ['auto', '3gb', '4gb', '6gb', '8gb', '12gb', '16gb', '24gb']
+const colorFixes = ['lab', 'wavelet', 'adain', 'off']
+/** The files each model needs, by the names the catalog and the server use. */
+const seedvr2VAE = 'seedvr2_ema_vae_fp16.safetensors'
+const upscalerFiles: Record<string, string[]> = {
+  relayvsr: ['relayvsr_x2_lightx2v_int8_convrot.safetensors', 'relayvsr_flash_vae_x2_fp32.safetensors'],
+  '7b': ['seedvr2_7b_int8_convrot.safetensors', seedvr2VAE],
+  '7b-sharp': ['seedvr2_7b_sharp_int8_convrot.safetensors', seedvr2VAE],
+  '3b': ['seedvr2_3b_int8_convrot.safetensors', seedvr2VAE],
 }
 
 const even = (n: number) => Math.max(Math.round(n / 2) * 2, 2)
 
-/** The same sizing rules as the server's plan. */
-export function plan(m: Media, height: number, passes: string, fps: number) {
+/** The same sizing rules as the server's plan: native 2x runs, then a resize to the exact target. */
+export function plan(m: Media, height: number, fps: number) {
   const steps: [number, number][] = []
   let outW = m.width
   let outH = m.height
+  let fit = false
   let problem: Key | '' = ''
   if (height > 0) {
     if (height <= m.height) problem = 'enhSmaller'
     const ratio = height / m.height
     const w = even(m.width * ratio)
-    if (w > 4096) problem = 'enhTooWide'
-    const two = passes === '2' || (passes !== '1' && ratio > 2)
-    if (two && ratio > 1.1) {
-      const f = ratio > 2 ? 2 : Math.sqrt(ratio)
-      steps.push([even(m.width * f), even(m.height * f)])
-    }
-    steps.push([w, even(height)])
+    if (ratio > 4) problem = 'enhTooBig'
+    else if (w > 4096) problem = 'enhTooWide'
+    for (let f = 2, k = 0; k < (ratio > 2 ? 2 : 1); f *= 2, k++) steps.push([m.width * f, m.height * f])
     outW = w
     outH = even(height)
+    const last = steps[steps.length - 1]
+    fit = last[0] !== outW || last[1] !== outH
   }
   const frames = m.frames
   let framesOut = frames
@@ -78,27 +83,35 @@ export function plan(m: Media, height: number, passes: string, fps: number) {
     else if (fps <= m.fps * 1.05) problem = 'enhSlower'
     else framesOut = Math.round((frames * fps) / m.fps)
   }
-  return { steps, outW, outH, frames, framesOut, problem }
+  return { steps, outW, outH, fit, frames, framesOut, problem }
 }
 
 /**
- * Rough seconds on an RTX 4080 SUPER, from measurements: SeedVR2 7B takes about
- * 1.3 µs per output pixel and frame (twice that when 4K needs tiled decoding,
- * three times with a temporal window), RIFE about 0.07 µs.
+ * Rough seconds on an RTX 4080 SUPER. tela publishes RTX 4090 timings (RelayVSR
+ * about 0.011 µs per output pixel and frame, SeedVR2 about 0.23 µs); a 4080 SUPER
+ * is about 1.6x slower, and each run loads its weights first. RIFE is about 0.07 µs.
+ * Not measured on this machine yet.
  */
-export function estimate(p: ReturnType<typeof plan>, window: number) {
+export function estimate(p: ReturnType<typeof plan>, model: string) {
+  const relay = model === 'relayvsr'
   let s = 8
-  for (const [w, h] of p.steps) s += p.frames * w * h * 1.3e-6 * (w * h > 5.76e6 ? 2 : 1) * (window > 1 ? 3 : 1) + 10
+  for (const [w, h] of p.steps) s += p.frames * w * h * (relay ? 1.8e-8 : 3.7e-7) + (relay ? 12 : 25)
   if (p.framesOut !== p.frames) s += p.framesOut * p.outW * p.outH * 7e-8 + 3
   return s + p.framesOut * 0.02
 }
 
-/** The most frame folders on disk at once, as the server counts it. */
+/** The most disk the job holds at once, as the server counts it. */
 function diskBytes(m: Media, p: ReturnType<typeof plan>) {
+  const clip = (w: number, h: number, n: number) => n * w * h * 0.05
   const png = (w: number, h: number, n: number) => n * w * h * 3 * 0.7
-  const sizes = [png(m.width, m.height, p.frames), ...p.steps.map(([w, h]) => png(w, h, p.frames))]
-  if (p.framesOut !== p.frames) sizes.push(png(p.outW, p.outH, p.framesOut))
-  return Math.max(...sizes.map((x, i) => x + (sizes[i + 1] ?? 0)))
+  let peak = 0
+  let [w, h] = [m.width, m.height]
+  for (const [pw, ph] of p.steps) {
+    peak = Math.max(peak, clip(w, h, p.frames) + clip(pw, ph, p.frames))
+    ;[w, h] = [pw, ph]
+  }
+  if (p.framesOut !== p.frames) peak = Math.max(peak, png(w, h, p.frames + p.framesOut))
+  return peak + clip(p.outW, p.outH, p.framesOut) + 512 * 2 ** 20
 }
 
 export function duration(seconds: number, t: (k: Key) => string) {
@@ -117,10 +130,11 @@ export function enhanceSummary(params: Record<string, string[]>) {
 
 /** "upscale:1/2:4/10" in words. */
 export function stageText(stage: string, t: (k: Key) => string, lang: string) {
-  const [name, pass, run] = stage.split(':')
+  const [name, pass] = stage.split(':')
   if (name === 'upscale') {
-    const word = (n: string, key: Key) => (lang === 'zh' ? `第 ${n} ${t(key)}` : `${t(key)} ${n}`)
-    return [t('enhStageUpscale'), pass && word(pass, 'enhPass'), run && word(run, 'enhRun')].filter(Boolean).join(' · ')
+    const [n, of] = (pass ?? '').split('/')
+    const word = lang === 'zh' ? `第 ${n}/${of} ${t('enhPass')}` : `${t('enhPass')} ${n}/${of}`
+    return [t('enhStageUpscale'), n && of && word].filter(Boolean).join(' · ')
   }
   const key = ({ extract: 'enhStageExtract', interpolate: 'enhStageInterpolate', encode: 'enhStageEncode' } as Record<string, Key>)[name]
   return key ? t(key) : stage
@@ -211,22 +225,19 @@ export function Enhance({ kind, embedded }: { kind: Tool; embedded?: boolean }) 
   const height = up ? Number(s.height) || 0 : 0
   const fps = Number(s.fps) || 0
   const image = kindOf(s.input) === 'image'
-  const p = media ? plan(media, height, s.passes, image ? 0 : fps) : undefined
-  const seconds = p ? estimate(p, Number(s.window) || 1) : 0
+  const p = media ? plan(media, height, image ? 0 : fps) : undefined
+  const seconds = p ? estimate(p, s.model) : 0
   const disk = media && p ? diskBytes(media, p) : 0
 
   const st = status.data
   // What the server says is not in place yet, by catalog file name.
   const missingNames: string[] = []
   if (st) {
-    if (height > 0) {
-      if (!st.weights.vae) missingNames.push(weightFiles.vae)
-      if (!st.weights[s.model]) missingNames.push(weightFiles[s.model])
-    }
+    if (height > 0) for (const f of upscalerFiles[s.model] ?? []) if (!st.weights[f]) missingNames.push(f)
     if (fps > 0 && !image && !st.rife) missingNames.push('ubuntu.zip')
   }
   const missingFiles = missingNames.length > 0
-  const missingProgram = st && ((height > 0 && !st.sdcli) || !st.ffmpeg)
+  const missingProgram = st && ((height > 0 && !st.upscaler) || !st.ffmpeg)
   // A RIFE package may lack the model chosen; fall back to one it has.
   const available = st?.rifeModels.join(',') ?? ''
   useEffect(() => {
@@ -240,7 +251,7 @@ export function Enhance({ kind, embedded }: { kind: Tool; embedded?: boolean }) 
     setBusy(true)
     setError('')
     const params: Record<string, string | boolean> = { input: s.input, crf: s.crf, preset: s.preset, 'keep-audio': s.keepAudio, gpu: s.gpu }
-    if (height > 0) Object.assign(params, { 'up-height': s.height, 'up-model': s.model, 'up-passes': s.passes, 'up-window': s.window, 'up-overlap': s.overlap, 'up-tile': s.tile, 'up-seed': s.seed })
+    if (height > 0) Object.assign(params, { 'up-height': s.height, 'up-model': s.model, 'up-detail': s.detail, 'up-color-fix': s.colorFix, 'up-batch': s.batch, 'up-overlap': s.overlap, 'up-tile': s.tile, 'up-seed': s.seed, 'up-vram': s.vram })
     if (fps > 0 && !image) Object.assign(params, { fps: s.fps, 'rife-model': s.rifeModel, 'rife-uhd': s.uhd, 'rife-tta': s.tta })
     try {
       await submitJob(params)
@@ -250,8 +261,8 @@ export function Enhance({ kind, embedded }: { kind: Tool; embedded?: boolean }) 
     setBusy(false)
   }
 
-  const eta = (h: string, alsoFps = 0) => (media ? duration(estimate(plan(media, Number(h), 'auto', alsoFps), 1), t) : '')
-  const fpsEta = (f: string) => (media && !image ? duration(estimate(plan(media, 0, 'auto', Number(f)), 1), t) : '')
+  const eta = (h: string, model: string) => (media ? duration(estimate(plan(media, Number(h), 0), model), t) : '')
+  const fpsEta = (f: string) => (media && !image ? duration(estimate(plan(media, 0, Number(f)), s.model), t) : '')
   const rifeModels = st?.rifeModels.length ? st.rifeModels : [s.rifeModel]
   const interp = fps > 0 && !image
   const advanced = level !== 'basic'
@@ -262,7 +273,7 @@ export function Enhance({ kind, embedded }: { kind: Tool; embedded?: boolean }) 
       {!embedded && <h1>{t(kind)}</h1>}
       <div className="card">
         {st && !st.ffmpeg && <p className="error">{t('enhNeedFfmpeg')}</p>}
-        {st && height > 0 && !st.sdcli && <p className="error">{t('enhNeedSdcli')}</p>}
+        {st && height > 0 && !st.upscaler && <p className="error">{t('enhNeedTela')}</p>}
         {st && models.data && <Needs status={st} catalog={models.data.catalog} reload={models.reload} files={missingNames} source={source} setSource={setSource} />}
         <div className="field">
           <span>{t(up ? 'enhSource' : 'enhVideo')}</span>
@@ -281,8 +292,7 @@ export function Enhance({ kind, embedded }: { kind: Tool; embedded?: boolean }) 
                 <input type="number" min="64" max="2304" step="2" style={{ width: 110 }} value={s.height} onChange={(e) => set({ height: e.target.value })} />
                 <small>{t('enhTargetNote')}</small></div>
             )}
-            <Chips label={t('enhModel')} options={['7b', '7b-sharp', '3b']} value={s.model} onChange={(model) => set({ model })} name={(v) => t(modelNames[v])} />
-            <Chips label={t('enhPasses')} options={['auto', '1', '2']} value={s.passes} onChange={(passes) => set({ passes })} name={(v) => (v === 'auto' ? t('auto') : v)} note={t('enhPassesNote')} />
+            <Chips label={t('enhModel')} options={['relayvsr', '7b', '7b-sharp', '3b']} value={s.model} onChange={(model) => set({ model })} name={(v) => t(modelNames[v])} note={t('enhModelNote')} />
           </>
         ) : (
           <div className="field">
@@ -292,7 +302,7 @@ export function Enhance({ kind, embedded }: { kind: Tool; embedded?: boolean }) 
                 const on = s.height === pr.height && s.model === pr.model
                 return (
                   <button type="button" key={pr.key} className={on ? 'preset on' : 'preset'} aria-pressed={on} onClick={() => set({ height: pr.height, model: pr.model })}>
-                    <strong>{t(pr.key)}</strong><small>{t(`${pr.key}Note` as Key)}</small><small>{eta(pr.height)}</small>
+                    <strong>{t(pr.key)}</strong><small>{t(`${pr.key}Note` as Key)}</small><small>{eta(pr.height, pr.model)}</small>
                   </button>
                 )
               })}
@@ -339,16 +349,36 @@ export function Enhance({ kind, embedded }: { kind: Tool; embedded?: boolean }) 
         )}
         {expert && up && (
           <>
-            <Chips label={t('enhWindow')} options={['1', '5', '9', '13', '17']} value={s.window} onChange={(window) => set({ window, overlap: '0' })} note={t('enhWindowNote')} />
-            {s.window !== '1' && (
-              <div className="row"><span>{t('enhOverlap')}</span>
-                <input type="number" min="0" max={Math.floor(Number(s.window) / 2)} style={{ width: 90 }} value={s.overlap} onChange={(e) => set({ overlap: e.target.value })} />
-                <small>{t('enhOverlapNote')}</small></div>
+            {s.model === 'relayvsr' ? (
+              <div className="row">
+                <span>{t('enhDetail')}</span>
+                <input type="number" min="0" max="1" step="0.05" style={{ width: 90 }} value={s.detail} onChange={(e) => set({ detail: e.target.value })} />
+                <small>{t('enhDetailNote')}</small>
+              </div>
+            ) : (
+              <>
+                <Chips label={t('enhColorFix')} options={colorFixes} value={s.colorFix} onChange={(colorFix) => set({ colorFix })} />
+                <div className="row wrap">
+                  <span>{t('enhBatch')}</span>
+                  <input type="number" min="0" max="129" style={{ width: 90 }} value={s.batch} onChange={(e) => set({ batch: e.target.value })} />
+                  <small>{t('enhBatchNote')}</small>
+                </div>
+                <div className="row wrap">
+                  <span>{t('enhOverlap')}</span>
+                  <input type="number" min="0" max="16" style={{ width: 90 }} value={s.overlap} onChange={(e) => set({ overlap: e.target.value })} />
+                  <small>{t('enhOverlapNote')}</small>
+                </div>
+                <div className="row wrap">
+                  <span>{t('enhTile')}</span>
+                  <input style={{ width: 90 }} value={s.tile} onChange={(e) => set({ tile: e.target.value })} />
+                  <small>{t('enhTileNote')}</small>
+                </div>
+              </>
             )}
-            <div className="row">
-              <span>{t('enhTile')}</span>
-              <input style={{ width: 90 }} value={s.tile} onChange={(e) => set({ tile: e.target.value })} />
-              <small>{t('enhTileNote')}</small>
+            <div className="row wrap">
+              <span>{t('enhVram')}</span>
+              <select style={{ width: 'auto' }} value={s.vram} onChange={(e) => set({ vram: e.target.value })}>{vramChoices.map((v) => <option key={v}>{v}</option>)}</select>
+              <small>{t('enhVramNote')}</small>
               <span>{t('seed')}</span>
               <input type="number" min="0" style={{ width: 110 }} value={s.seed} onChange={(e) => set({ seed: e.target.value })} />
             </div>
@@ -383,6 +413,7 @@ export function Enhance({ kind, embedded }: { kind: Tool; embedded?: boolean }) 
           <div className="item">
             <p>{media.width}×{media.height}{media.image ? '' : ` · ${+media.fps.toFixed(3)} fps`} → <strong>{p.outW}×{p.outH}{image ? '' : ` · ${p.framesOut !== p.frames ? +fps.toFixed(3) : +media.fps.toFixed(3)} fps · ${p.framesOut} ${t('frames')}`}</strong>
               {p.steps.length > 1 && ` · ${t('enhTwoPasses')}`}</p>
+            {p.fit && <small>{t('enhScaledNote')}</small>}
             <p>{t('enhEstimate')}: <strong>{duration(seconds, t)}</strong> · {t('enhDisk')} {bytes(disk)}</p>
             <small>{t('enhEstimateNote')}</small>
             {seconds > 1800 && <p className="muted">{t('enhLong')}</p>}

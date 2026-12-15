@@ -236,8 +236,9 @@ export function JobDetail() {
     if (level === 'basic' && type !== 'enhance') setLevel('advanced') // the form with every parameter
     if (type === 'enhance') {
       const kind = +(params['up-height']?.[0] ?? 0) > 0 ? 'upscale' : 'interpolate'
-      const keep = { input: params.input[0], height: params['up-height']?.[0] ?? '0', model: params['up-model']?.[0] ?? '7b', passes: params['up-passes']?.[0] ?? 'auto',
-        window: params['up-window']?.[0] ?? '1', overlap: params['up-overlap']?.[0] ?? '0', tile: params['up-tile']?.[0] ?? 'auto', seed: params['up-seed']?.[0] ?? '42',
+      const keep = { input: params.input[0], height: params['up-height']?.[0] ?? '0', model: params['up-model']?.[0] ?? 'relayvsr',
+        detail: params['up-detail']?.[0] ?? '1', colorFix: params['up-color-fix']?.[0] ?? 'lab', batch: params['up-batch']?.[0] ?? '0',
+        overlap: params['up-overlap']?.[0] ?? '0', tile: params['up-tile']?.[0] ?? 'auto', seed: params['up-seed']?.[0] ?? '42', vram: params['up-vram']?.[0] ?? 'auto',
         fps: params.fps?.[0] ?? '0', rifeModel: params['rife-model']?.[0] ?? 'rife-v4.26', uhd: params['rife-uhd']?.[0] === 'on', tta: params['rife-tta']?.[0] === 'on',
         crf: params.crf?.[0] ?? '16', preset: params.preset?.[0] ?? 'medium', keepAudio: params['keep-audio']?.[0] !== 'off', gpu: params.gpu?.[0] ?? '0' }
       setDraft(`enhance-${kind}`, keep)

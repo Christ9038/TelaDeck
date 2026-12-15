@@ -25,7 +25,7 @@
 - **批量**：一键生成多个想法、多张首帧或多个版本；也可通过 HTTP API，用保存好的模板推送任务（见[使用 API](#使用-api)）。
 - **提示词助手**：用你自己配置的大模型，把几句描述写成 MiniMax H3 格式的提示词。
 - **局部重绘**（浏览器里涂遮罩，支持 FaceFix）、**分镜**（`--shots`）、**RefMod** 制作、模型**量化**。
-- **超分辨率与补帧**：放大、补帧已生成的视频（SeedVR2、RIFE），并可前后对比。
+- **超分辨率与补帧**：放大、补帧已生成的视频（tela 原生的 RelayVSR、SeedVR2，以及 RIFE），并可前后对比。
 - **任务**：单 GPU 队列；显示队列位置，并按你自己的历史估算耗时；终端实时预览、取消；作品库支持搜索、筛选、收藏和批量删除；完成提醒。每个结果都会把完整参数（提示词、种子、LoRA）记录在任务里和文件内，随时可以复刻。
 - **模型**：已安装权重列表，Hugging Face 或魔搭断点续传下载，SHA-256 校验。
 - **系统**：`tela doctor`、tela 环境变量。
@@ -114,14 +114,13 @@ make linux        # 生成 dist/teladeck-linux-amd64
 | `--tls-cert` / `--tls-key` | 启用 HTTPS。不启用则包括令牌在内的流量都是明文，仅限可信网络 |
 | `--version` | 打印版本 |
 
-环境变量：`TELADECK_SDCLI`、`TELADECK_RIFE`、`TELADECK_SEEDVR2` 覆盖后期处理工具；`H3_SKILL_ENDPOINT` 指定提示词技能的下载源。
+环境变量：`TELADECK_RIFE`、`TELADECK_UPSCALERS` 覆盖后期处理工具；`H3_SKILL_ENDPOINT` 指定提示词技能的下载源。
 
 ## 超分辨率与补帧
 
-两张卡片处理已生成的视频（超分也可处理图片）：**超分辨率**（SeedVR2 7B，经 stable-diffusion.cpp）和**补帧**（RIFE v4.26，ncnn-Vulkan）。入门层级提供几种测试过的组合；其他层级开放尺寸、模型、遍数、帧率、CRF，专家还可调时间窗口、重叠、分块和种子。会保留原音轨。放大超过 2 倍时分两遍，4K 使用分块 VAE 解码。
+两张卡片处理已生成的视频（超分也可处理图片）：**超分辨率**（tela 原生的 `--upscaler`：RelayVSR，或 SeedVR2 3B / 7B / 7B Sharp）和**补帧**（RIFE v4.26，ncnn-Vulkan）。入门层级提供几种测试过的组合；其他层级开放尺寸、模型、帧率、CRF，专家还可调 RelayVSR 细节强度、SeedVR2 颜色校正、分段、分块、显存预算和种子。会保留原音轨。模型每遍精确放大 2 倍，所以目标超过 2 倍时分两遍（最多 4 倍），不是 2 的整数倍的目标尺寸会在最后缩放到位。
 
-- RIFE 和 SeedVR2 权重可在**模型**页（或卡片里）下载。
-- `sd-cli` 没有 Linux CUDA 发行版：运行 `scripts/build-sdcpp.sh`（或设置 `TELADECK_SDCLI`）。
+- RIFE 和放大模型权重（RelayVSR、SeedVR2）可在**模型**页（或卡片里）下载。放大需要 tela 0.5.19 或更新版本。
 - 需要安装 ffmpeg 和 ffprobe。中间帧是任务目录里的无损 PNG，处理完自动删除；开始前会显示所需磁盘空间。
 - 在 RTX 4080 SUPER 上实测（7B，窗口 1）：放大到 1080p 约 2.5 秒/帧，1440p 约 4.7 秒/帧，4K 约 21 秒/帧；补帧到 60 fps 只需几秒。一段 5 秒 768p 视频放大到 1440p 并补到 60 fps，用时不到五分钟。
 

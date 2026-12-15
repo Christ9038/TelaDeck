@@ -191,16 +191,22 @@ func TestArchiveCannotWriteOutsideItsFolder(t *testing.T) {
 	}
 }
 
-func TestSeedVR2WeightsAreInTheCatalog(t *testing.T) {
-	want := map[string]bool{"seedvr2_ema_vae_fp16.safetensors": true, "seedvr2_7b_int8_convrot.safetensors": true,
-		"seedvr2_7b_sharp_int8_convrot.safetensors": true, "seedvr2_3b_int8_convrot.safetensors": true}
+func TestUpscalerWeightsAreInTheCatalog(t *testing.T) {
+	// File name -> the folder TelaDeck keeps it in, and whether ModelScope has it.
+	want := map[string][2]any{
+		"seedvr2_ema_vae_fp16.safetensors": {"seedvr2", true}, "seedvr2_7b_int8_convrot.safetensors": {"seedvr2", true},
+		"seedvr2_7b_sharp_int8_convrot.safetensors": {"seedvr2", true}, "seedvr2_3b_int8_convrot.safetensors": {"seedvr2", true},
+		"relayvsr_x2_lightx2v_int8_convrot.safetensors": {"relayvsr", true}, "relayvsr_flash_vae_x2_fp32.safetensors": {"relayvsr", true},
+	}
 	for _, it := range catalog() {
-		if it.Set == "upscale" {
-			if !want[path.Base(it.File)] || it.MS == "" || it.Dest != "seedvr2" {
-				t.Errorf("unexpected upscale item %+v", it)
-			}
-			delete(want, path.Base(it.File))
+		if it.Set != "upscale" {
+			continue
 		}
+		w, ok := want[path.Base(it.File)]
+		if !ok || it.Dest != w[0] || (it.MS != "") != w[1].(bool) || len(it.SHA) != 64 {
+			t.Errorf("unexpected upscale item %+v", it)
+		}
+		delete(want, path.Base(it.File))
 	}
 	if len(want) != 0 {
 		t.Errorf("missing from the catalog: %v", want)

@@ -1,11 +1,6 @@
 package jobs
 
 import (
-	"image"
-	"image/color"
-	"image/png"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -16,31 +11,30 @@ var h3 = Media{W: 1344, H: 768, Rate: "24/1", FPS: 24, Frames: 121}
 
 func TestPlanSizesAndPasses(t *testing.T) {
 	cases := []struct {
-		height, passes int
-		want           []Pass
+		height int
+		want   []Pass
+		fit    bool
 	}{
-		{1080, 0, []Pass{{1890, 1080}}},               // under 2x: one pass
-		{1440, 0, []Pass{{2520, 1440}}},               // 1.875x
-		{2160, 0, []Pass{{2688, 1536}, {3780, 2160}}}, // over 2x: 2x first, then the rest
-		{1440, 2, []Pass{{1840, 1052}, {2520, 1440}}}, // forced two passes go by the square root
-		{2160, 1, []Pass{{3780, 2160}}},               // forced single pass
+		{1080, []Pass{{2688, 1536}}, true},               // under 2x: one native pass, then scaled down
+		{1440, []Pass{{2688, 1536}}, true},               // 1.875x
+		{1536, []Pass{{2688, 1536}}, false},              // exactly 2x lands on the target
+		{2160, []Pass{{2688, 1536}, {5376, 3072}}, true}, // over 2x: two passes of 2x, scaled to the target
 	}
 	for _, c := range cases {
-		pl, err := makePlan(h3, Options{UpHeight: c.height, UpPasses: c.passes})
+		pl, err := makePlan(h3, Options{UpHeight: c.height})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if len(pl.Passes) != len(c.want) {
-			t.Fatalf("%d/%d: passes %v, want %v", c.height, c.passes, pl.Passes, c.want)
+			t.Fatalf("%d: passes %v, want %v", c.height, pl.Passes, c.want)
 		}
 		for i := range c.want {
 			if pl.Passes[i] != c.want[i] {
-				t.Errorf("%d/%d: pass %d = %v, want %v", c.height, c.passes, i, pl.Passes[i], c.want[i])
+				t.Errorf("%d: pass %d = %v, want %v", c.height, i, pl.Passes[i], c.want[i])
 			}
 		}
-		last := c.want[len(c.want)-1]
-		if pl.OutW != last.W || pl.OutH != last.H || pl.OutW%2 != 0 {
-			t.Errorf("%d: output %dx%d", c.height, pl.OutW, pl.OutH)
+		if pl.OutH != c.height || pl.OutW%2 != 0 || pl.Fit != c.fit {
+			t.Errorf("%d: output %dx%d fit=%v", c.height, pl.OutW, pl.OutH, pl.Fit)
 		}
 	}
 	if _, err := makePlan(h3, Options{UpHeight: 768}); err == nil {
@@ -48,6 +42,9 @@ func TestPlanSizesAndPasses(t *testing.T) {
 	}
 	if _, err := makePlan(Media{W: 4000, H: 1000, FPS: 24, Frames: 10}, Options{UpHeight: 2000}); err == nil {
 		t.Error("a width above 4096 must fail")
+	}
+	if _, err := makePlan(Media{W: 640, H: 360, FPS: 24, Frames: 10}, Options{UpHeight: 1600}); err == nil {
+		t.Error("more than 4x must fail")
 	}
 }
 
@@ -62,79 +59,6 @@ func TestPlanInterpolation(t *testing.T) {
 	img := Media{W: 100, H: 100, Frames: 1, FPS: 1, Rate: "1/1", Image: true}
 	if _, err := makePlan(img, Options{FPS: 60}); err == nil {
 		t.Error("images cannot be interpolated")
-	}
-}
-
-func TestChunks(t *testing.T) {
-	cases := []struct {
-		n, size, overlap int
-		want             []Chunk
-	}{
-		{10, 4, 0, []Chunk{{0, 4}, {4, 4}, {8, 2}}},
-		{25, 17, 8, []Chunk{{0, 17}, {9, 16}}},
-		{5, 13, 0, []Chunk{{0, 5}}},
-		{13, 13, 6, []Chunk{{0, 13}}},
-		{20, 13, 6, []Chunk{{0, 13}, {7, 13}}},
-	}
-	for _, c := range cases {
-		got := chunks(c.n, c.size, c.overlap)
-		if len(got) != len(c.want) {
-			t.Fatalf("%v: %v", c, got)
-		}
-		for i := range got {
-			if got[i] != c.want[i] {
-				t.Errorf("%v: chunk %d = %v", c, i, got[i])
-			}
-		}
-		// Every frame is covered, and no two chunks overlap by more than asked.
-		cover := make([]int, c.n)
-		for _, ch := range got {
-			for g := ch.Start; g < ch.End(); g++ {
-				cover[g]++
-			}
-		}
-		for g, n := range cover {
-			if n == 0 || n > 2 {
-				t.Errorf("%v: frame %d covered %d times", c, g, n)
-			}
-		}
-	}
-}
-
-func TestChunkSizeKeepsInputUnderTheTensorLimit(t *testing.T) {
-	if n := chunkSize(Options{Window: 1}, 2688, 1536); n < 1 || n*2688*1536*3 > 256<<20 {
-		t.Errorf("chunk of %d frames at 2688x1536", n)
-	}
-	if n := chunkSize(Options{Window: 1}, 640, 360); n != 16 {
-		t.Errorf("small frames should batch at 16, got %d", n)
-	}
-	if n := chunkSize(Options{Window: 13}, 1344, 768); n != 13 {
-		t.Errorf("a window is its own chunk, got %d", n)
-	}
-}
-
-func TestScriptTiling(t *testing.T) {
-	has := func(s, sub string) bool { return strings.Contains(s, sub) }
-	plain := scriptFor(Options{Window: 1, Tile: "auto"}, 1920, 1080)
-	if has(plain, "tiling(") || has(plain, "%ENC%") || has(plain, "%DEC%") {
-		t.Error("a 1080p single frame needs no tiling")
-	}
-	big := scriptFor(Options{Window: 1, Tile: "auto"}, 3840, 2160)
-	if !has(big, "tile_size_w = 160") || has(big, "temporal") {
-		t.Error("4K decodes in tiles")
-	}
-	win := scriptFor(Options{Window: 13, Tile: "auto"}, 1920, 1080)
-	if strings.Count(win, "temporal_tiling = true") != 2 {
-		t.Error("windows tile the encode and the decode in time")
-	}
-	if has(scriptFor(Options{Window: 1, Tile: "off"}, 3840, 2160), "tiling(") {
-		t.Error("off means no tiling")
-	}
-	if !has(scriptFor(Options{Window: 1, Tile: "96"}, 1920, 1080), "tile_size_w = 96") {
-		t.Error("an explicit tile size is used")
-	}
-	if !has(plain, `codec = "rgb"`) {
-		t.Error("intermediate video must be lossless")
 	}
 }
 
@@ -157,57 +81,48 @@ func TestParseProbe(t *testing.T) {
 	}
 }
 
-func writePNG(t *testing.T, path string, c color.NRGBA) {
-	img := image.NewNRGBA(image.Rect(0, 0, 4, 2))
-	for i := 0; i < len(img.Pix); i += 4 {
-		img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = c.R, c.G, c.B, 255
-	}
-	f, err := os.Create(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	if err := png.Encode(f, img); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestBlendIsLinear(t *testing.T) {
-	dir := t.TempDir()
-	a, b, out := filepath.Join(dir, "a.png"), filepath.Join(dir, "b.png"), filepath.Join(dir, "o.png")
-	writePNG(t, a, color.NRGBA{R: 0, G: 100, B: 200})
-	writePNG(t, b, color.NRGBA{R: 200, G: 100, B: 0})
-	for _, c := range []struct {
-		t    float64
-		want uint8
-	}{{0.25, 50}, {0.5, 100}, {0.75, 150}} {
-		if err := blend(a, b, out, c.t); err != nil {
-			t.Fatal(err)
-		}
-		f, _ := os.Open(out)
-		img, err := png.Decode(f)
-		f.Close()
-		if err != nil {
-			t.Fatal(err)
-		}
-		r, g, _, _ := img.At(1, 1).RGBA()
-		if d := int(r>>8) - int(c.want); d < -1 || d > 1 || g>>8 != 100 {
-			t.Errorf("t=%v: red %d, want %d (green %d)", c.t, r>>8, c.want, g>>8)
-		}
-	}
-}
-
 func TestDiskNeededCoversTheLargestStagePair(t *testing.T) {
 	pl, _ := makePlan(h3, Options{UpHeight: 2160})
 	short := diskNeeded(h3, pl)
 	long := h3
 	long.Frames = 1210
 	pl2, _ := makePlan(long, Options{UpHeight: 2160})
-	if diskNeeded(long, pl2) < 7*short {
-		t.Error("ten times the frames should need roughly ten times the space")
+	const headroom = 512 << 20
+	if diskNeeded(long, pl2)-headroom < 9*(short-headroom) {
+		t.Error("ten times the frames should need ten times the space")
 	}
-	if diskNeeded(h3, pl) < 121*pngBytes(3780, 2160) {
-		t.Error("the final pass alone must fit")
+	// Interpolation unpacks the upscaled clip into frames and writes new ones.
+	both, _ := makePlan(h3, Options{UpHeight: 2160, FPS: 60})
+	if diskNeeded(h3, both) < int64(121+303)*pngBytes(5376, 3072) {
+		t.Error("the frames of an interpolated 2x clip must fit")
+	}
+}
+
+func spec(o Options) string {
+	r := &runner{opts: o, tools: tools{ckpt: "/m/ckpt.safetensors", vae: "/m/vae.safetensors"}}
+	return r.upscalerSpec()
+}
+
+func TestUpscalerSpecPassesOnlyWhatTheModelUnderstands(t *testing.T) {
+	// Defaults: tela's own for everything but the seed.
+	if got := spec(Options{UpModel: "relayvsr", Detail: "1", ColorFix: "lab", Seed: "42", Tile: "auto"}); got != "/m/ckpt.safetensors:x2:vae=/m/vae.safetensors:seed=42" {
+		t.Errorf("relayvsr defaults: %s", got)
+	}
+	got := spec(Options{UpModel: "relayvsr", Detail: "0.85", Seed: "7", ColorFix: "wavelet", Batch: 9, Tile: "512"})
+	if !strings.Contains(got, ":detail=0.85") || strings.Contains(got, "color-fix") || strings.Contains(got, "batch") || strings.Contains(got, "tile") {
+		t.Errorf("relayvsr takes only detail and seed: %s", got)
+	}
+	got = spec(Options{UpModel: "7b", Detail: "0.5", ColorFix: "wavelet", Batch: 9, Overlap: 4, Tile: "512", Seed: "1"})
+	for _, want := range []string{":color-fix=wavelet", ":batch=9", ":overlap=4", ":tile=512", ":seed=1"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("seedvr2 spec %s lacks %s", got, want)
+		}
+	}
+	if strings.Contains(got, "detail") {
+		t.Errorf("seedvr2 has no detail: %s", got)
+	}
+	if got = spec(Options{UpModel: "3b", ColorFix: "lab", Tile: "off", Seed: "42"}); strings.Contains(got, "tile") || strings.Contains(got, "color-fix") {
+		t.Errorf("defaults and tiling off are left out: %s", got)
 	}
 }
 
@@ -222,7 +137,7 @@ func TestEnhanceValidation(t *testing.T) {
 	if err := ok(`{"input":"/a/b.mp4","up-height":1440}`); err != nil {
 		t.Error(err)
 	}
-	if err := ok(`{"input":"/a/b.mp4","fps":60,"up-height":2160,"up-window":13,"up-overlap":6}`); err != nil {
+	if err := ok(`{"input":"/a/b.mp4","fps":60,"up-height":2160,"up-model":"7b","up-batch":13,"up-overlap":2,"up-tile":"512"}`); err != nil {
 		t.Error(err)
 	}
 	for name, body := range map[string]string{
@@ -230,13 +145,14 @@ func TestEnhanceValidation(t *testing.T) {
 		"no input":        `{"up-height":1440}`,
 		"not media":       `{"input":"/a/b.txt","up-height":1440}`,
 		"image interp":    `{"input":"/a/b.png","fps":60}`,
-		"bad window":      `{"input":"/a/b.mp4","up-height":1440,"up-window":6}`,
-		"overlap vs win":  `{"input":"/a/b.mp4","up-height":1440,"up-window":5,"up-overlap":3}`,
-		"overlap, win 1":  `{"input":"/a/b.mp4","up-height":1440,"up-overlap":1}`,
+		"bad chunk":       `{"input":"/a/b.mp4","up-height":1440,"up-batch":6}`,
 		"bad tile":        `{"input":"/a/b.mp4","up-height":1440,"up-tile":"huge"}`,
+		"tile too small":  `{"input":"/a/b.mp4","up-height":1440,"up-tile":"8"}`,
 		"bad model dir":   `{"input":"/a/b.mp4","fps":60,"rife-model":"../x"}`,
 		"too tall":        `{"input":"/a/b.mp4","up-height":5000}`,
+		"unknown model":   `{"input":"/a/b.mp4","up-height":1440,"up-model":"nope"}`,
 		"unknown setting": `{"input":"/a/b.mp4","up-height":1440,"bogus":1}`,
+		"removed passes":  `{"input":"/a/b.mp4","up-height":1440,"up-passes":"2"}`,
 	} {
 		if ok(body) == nil {
 			t.Errorf("%s: should be rejected", name)

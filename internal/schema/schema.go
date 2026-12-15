@@ -205,19 +205,12 @@ func validateEnhance(p Params) error {
 	if kind == "image" && fps {
 		return Errf("an image cannot be interpolated", "图片无法补帧")
 	}
-	window, overlap := int(num("up-window")), int(num("up-overlap"))
-	if window == 0 {
-		window = 1
-	}
-	if window != 1 && (window-1)%4 != 0 {
-		return Errf("the window must be 1 or 4n+1 (5, 9, 13, 17, 21, 25)", "时间窗口必须是 1 或 4n+1（5、9、13、17、21、25）")
-	}
-	if overlap > 0 && (window == 1 || overlap*2 > window) {
-		return Errf("the overlap must be at most half of the window", "窗口重叠最多为窗口的一半")
+	if batch := int(num("up-batch")); batch != 0 && (batch < 5 || (batch-1)%4 != 0) {
+		return Errf("the SeedVR2 chunk must be 0 (automatic) or 4n+1 frames (5, 9, 13, 17 ...)", "SeedVR2 分段帧数必须是 0（自动）或 4n+1（5、9、13、17……）")
 	}
 	if tile := p.Get("up-tile"); tile != "" && tile != "auto" && tile != "off" {
-		if n, err := strconv.Atoi(tile); err != nil || n < 8 || n > 512 {
-			return Errf("the VAE tile size must be auto, off or 8-512", "VAE 分块大小须为 auto、off 或 8–512")
+		if n, err := strconv.Atoi(tile); err != nil || n < 64 || n > 4096 {
+			return Errf("the tile size must be auto, off or 64-4096 pixels", "分块大小须为 auto、off 或 64–4096 像素")
 		}
 	}
 	if m := p.Get("rife-model"); m != "" && !modelDir.MatchString(m) {

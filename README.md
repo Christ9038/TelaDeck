@@ -25,7 +25,7 @@ A bilingual (English / Chinese) web UI and API server for [sfumato-ai/tela](http
 - **Batch**: several ideas, first frames or versions in one click, and an HTTP API driven by saved templates (see [Using the API](#using-the-api)).
 - **Prompt assistant**: your own LLM turns a short idea into a prompt in MiniMax H3's format.
 - **Inpaint** with an in-browser mask painter and FaceFix; **storyboard** (`--shots`); **RefMod** building; checkpoint **quantization**.
-- **Upscale and interpolate** finished videos (SeedVR2, RIFE), with a before/after view.
+- **Upscale and interpolate** finished videos (tela's native RelayVSR and SeedVR2, and RIFE), with a before/after view.
 - **Jobs**: single-GPU queue, queue position and time estimates from your own history, live terminal preview, cancel, gallery with search, filters, stars and bulk delete, completion alerts. Every result records the full parameters (prompt, seed, LoRAs) in the job and inside the file, so any result can be reproduced.
 - **Models**: installed weights, resumable downloads from Hugging Face or ModelScope (checked by SHA-256).
 - **System**: `tela doctor`, tela environment variables.
@@ -114,14 +114,13 @@ For a talking avatar through the API, pass `frames` yourself (the speech length 
 | `--tls-cert` / `--tls-key` | Serve HTTPS. Without it traffic, including any token, is in clear text; use on trusted networks only |
 | `--version` | Print the version |
 
-Environment: `TELADECK_SDCLI`, `TELADECK_RIFE`, `TELADECK_SEEDVR2` override the post-processing tools; `H3_SKILL_ENDPOINT` the prompt skill source.
+Environment: `TELADECK_RIFE`, `TELADECK_UPSCALERS` override the post-processing tools; `H3_SKILL_ENDPOINT` the prompt skill source.
 
 ## Upscaling and frame interpolation
 
-Two cards work on a finished video (or an image, for upscaling): **Upscale** (SeedVR2 7B through stable-diffusion.cpp) and **Frame interpolation** (RIFE v4.26, ncnn-Vulkan). Basic offers a few tested combinations; the other levels expose size, model, passes, frame rate, CRF and, for experts, the temporal window, overlap, tiling and seed. Original audio is kept. Targets above 2x are upscaled in two passes, and 4K uses tiled VAE decoding.
+Two cards work on a finished video (or an image, for upscaling): **Upscale** (tela's native `--upscaler`: RelayVSR, or SeedVR2 3B / 7B / 7B Sharp) and **Frame interpolation** (RIFE v4.26, ncnn-Vulkan). Basic offers a few tested combinations; the other levels expose size, model, frame rate and CRF and, for experts, RelayVSR detail, SeedVR2 color fix, chunking, tiling, the VRAM budget and the seed. Original audio is kept. The models scale by exactly 2x, so a target above 2x takes two runs (4x at most), and a target that is not a multiple of 2 is resized to afterwards.
 
-- RIFE and the SeedVR2 weights download from the **Models** page (or the card itself).
-- `sd-cli` has no Linux CUDA release: run `scripts/build-sdcpp.sh` (or set `TELADECK_SDCLI`).
+- RIFE and the upscaler weights (RelayVSR, SeedVR2) download from the **Models** page (or the card itself). Upscaling needs tela 0.5.19 or later.
 - ffmpeg and ffprobe must be installed. Intermediates are lossless PNGs in the job folder, deleted afterwards; the disk need is shown before you start.
 - Measured on an RTX 4080 SUPER (7B, window 1): about 2.5 s per frame to 1080p, 4.7 s to 1440p, 21 s to 4K; interpolation to 60 fps takes seconds. A 5 s 768p clip to 1440p at 60 fps took under five minutes.
 
