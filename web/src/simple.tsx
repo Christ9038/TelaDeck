@@ -9,7 +9,7 @@ import { emptyForm, toRequest } from './form'
 import { api, baseName, speechLead, withLeadIn, bytes, errorText, fileURL, kindOf, setDraft, useApi, useApp, useDraft, type Job, type ModelFile, type Values } from './lib'
 import { defaultSteps, features, withoutTurbo, framesFor, imageSize, imageSizes, isLargeImage, lengths, nearestRatio, qualities, ratios, remakeSize, resolve, stepChoices, videoSize, type Feature, type ImageSize, type Quality } from './presets'
 
-type CatalogItem = { id: string; file: string; ms?: string; size: number; state: string; done: number; total: number; error?: string }
+type CatalogItem = { id: string; file: string; set?: string; gated?: boolean; ms?: string; size: number; state: string; done: number; total: number; error?: string }
 
 /** Installed models, the download list and the chosen source. */
 function useModels() {
@@ -63,6 +63,8 @@ function Missing({ feature, models, large, noTurbo }: { feature: Feature; models
         </div>
       )}
       {items.map((c) => c.error && <div className="error" key={c.id}>{baseName(c.file)}: {c.error}</div>)}
+      {source === 'huggingface' && items.some((c) => c.gated) && <small>{t('gatedNote')}</small>}
+      {items.some((c) => c.set === 'ideogram') && <small>{t('ideoLicense')}</small>}
       <small>{t('licenseNote')}</small>
     </div>
   )
@@ -97,6 +99,8 @@ type State = {
   moreFirst?: string[] // further first frames for image-to-video
   refNotes?: string[] // who or what each reference picture is, parallel to refs
   voiceNote?: string // who speaks with the voice sample
+  ideoRefs?: string[] // pictures to edit or combine with Ideogram, up to three
+  noSnap?: boolean // let Ideogram repaint the whole picture instead of keeping the untouched part
   noClipSound?: boolean // continuing a video without carrying its sound along
   audioOnly?: boolean // dubbing to a sound file instead of a video
 }
@@ -142,7 +146,7 @@ function Choices<T extends string | number>({ label, options, value, onChange, n
 }
 
 /** The prompt format each video feature calls for. */
-const promptModes: Record<Feature, string> = { t2v: 't2va', i2v: 'i2va', fl2va: 'fl2va', ref2va: 'ref2va', remake: 'ref2va', t2i: '', avatar: '', extend: '', dub: '' }
+const promptModes: Record<Feature, string> = { t2v: 't2va', i2v: 'i2va', fl2va: 'fl2va', ref2va: 'ref2va', remake: 'ref2va', t2i: '', avatar: '', extend: '', dub: '', ideogram: '' }
 
 export function Create() {
   const { t, lang, setLevel, models: installedFiles } = useApp()
@@ -157,17 +161,24 @@ export function Create() {
   const [videoSeconds, setVideoSeconds] = useState(0)
   const [audioSeconds, setAudioSeconds] = useState(0)
   const f = s.feature
-  const still = f === 't2i'
+  const ideo = f === 'ideogram'
+  const still = f === 't2i' || ideo
   const extend = f === 'extend'
   const dub = f === 'dub'
   // These two start from a clip, which decides the size, so no ratio or quality is asked.
   const clip = extend || dub
-  const custom = f !== 'remake' && !clip && (still ? s.image : s.quality) === 'custom'
+  const ideoPics = ideo ? (s.ideoRefs ?? ['']).filter(Boolean).slice(0, 3) : []
+  // The size follows the input: the clip, or the one picture being edited.
+  const fromInput = clip || (ideo && ideoPics.length === 1)
+  // Ideogram makes 1 to 4 MP pictures.
+  const stillSizes: readonly ImageSize[] = ideo ? ['1MP', '2MP', '4MP'] : imageSizes
+  const image = s.image === 'custom' || stillSizes.includes(s.image) ? s.image : '2MP'
+  const custom = f !== 'remake' && !fromInput && (still ? image : s.quality) === 'custom'
   const size = custom ? `${s.width}x${s.height}`
     : f === 'remake' ? remakeSize(s.quality === 'custom' ? '768p' : s.quality)
-      : still ? imageSize(s.ratio, s.image as ImageSize) : videoSize(s.ratio, s.quality as Quality)
+      : still ? imageSize(s.ratio, image as ImageSize) : videoSize(s.ratio, s.quality as Quality)
   const [width, height] = size.split('x').map(Number)
-  const large = still && isLargeImage(width, height)
+  const large = still && !ideo && isLargeImage(width, height)
   const avatar = f === 'avatar'
   // A talking head lasts as long as its speech.
   const speech = Number.isFinite(audioSeconds) ? audioSeconds : 0
@@ -188,7 +199,7 @@ export function Create() {
   const refPairs = f === 'ref2va'
     ? [...s.refs.flatMap((r, i) => (r ? [{ path: r, note: (s.refNotes?.[i] ?? '').trim() }] : [])), ...(voice && s.audio ? [{ path: s.audio, note: (s.voiceNote ?? '').trim() }] : [])]
     : []
-  const refs = f === 'ref2va' ? refPairs.map((r) => r.path) : f === 'remake' ? [s.video, s.character].filter(Boolean) : []
+  const refs = f === 'ref2va' ? refPairs.map((r) => r.path) : f === 'remake' ? [s.video, s.character].filter(Boolean) : ideo ? ideoPics : []
   // tela numbers pictures after the empty slots are dropped, so the labels must too.
   const picNo = s.refs.map((r, i) => (r ? s.refs.slice(0, i + 1).filter(Boolean).length : 0))
   // What the user says each reference is, in tela's order (pictures, then the voice). Only the prompt assistant reads it:
@@ -215,13 +226,15 @@ export function Create() {
     // A step count of one's own replaces the preset's fixed schedule.
     const { knots, ...rest } = preset
     const own = steps !== recommended
-    const added = extras.filter((l) => l.name.trim()).map((l) => `${l.name.trim()}:${l.strength.trim() || '1'}`)
+    // The extra LoRAs are made for H3; Ideogram's section is hidden and ignores them.
+    const added = ideo ? [] : extras.filter((l) => l.name.trim()).map((l) => `${l.name.trim()}:${l.strength.trim() || '1'}`)
     const lora = [...((preset.lora as string[] | undefined) ?? []), ...added]
     return {
     ...(plain ? withoutTurbo(preset, steps, added) : { ...(own ? { ...rest, steps } : preset), ...(lora.length && { lora }) }),
     // tela always needs a prompt; a swap has an obvious one.
     prompt: s.prompt.trim() || (f === 'remake' ? swapPrompt((s.who ?? '').trim().replace(/^the\s+/i, '')) : avatar ? avatarPrompt : ''),
-    ...(!clip && { size }),
+    ...(!fromInput && { size }),
+    ...(ideo && ideoPics.length > 0 && (ideoPics.length > 1 || s.noSnap) && { snapback: 'off' }),
     seed: s.fixed ? s.seed : '-1',
     ...(!still && f !== 'remake' && !dub && { frames: String(frames) }),
     ...(!still && !avatar && !clip && s.sound === 'none' && { audio: 'none' }),
@@ -352,6 +365,29 @@ export function Create() {
             <p className="muted">{t('dubNote')}</p>
           </>
         )}
+        {ideo && (
+          <>
+            <div className="grid">
+              {(s.ideoRefs ?? ['']).map((r, i) => (
+                <Asset key={i} label={`${t('ideoImage')} ${i + 1}`} accept="image" value={r}
+                  onChange={(v) => setState((old) => ({ ...old, ideoRefs: (old.ideoRefs ?? ['']).map((x, j) => (i === j ? v : x)) }))} />
+              ))}
+            </div>
+            <div className="row">
+              {(s.ideoRefs ?? ['']).length < 3 && <button type="button" onClick={() => set({ ideoRefs: [...(s.ideoRefs ?? ['']), ''] })}>+ {t('add')}</button>}
+              {(s.ideoRefs ?? ['']).length > 1 && <button type="button" onClick={() => set({ ideoRefs: (s.ideoRefs ?? ['']).slice(0, -1) })}>{t('remove')}</button>}
+            </div>
+            {ideoPics.length === 0 && <p className="muted">{t('ideoNone')}</p>}
+            {ideoPics.length === 1 && (
+              <div className="field">
+                <label className="check"><input type="checkbox" checked={!s.noSnap} onChange={(e) => set({ noSnap: !e.target.checked })} />{t('ideoSnap')}</label>
+                <small>{t('ideoSnapNote')}</small>
+              </div>
+            )}
+            {ideoPics.length > 1 && <p className="muted">{t('ideoFusion')}</p>}
+            <p className="warn">{t('ideoLicense')}</p>
+          </>
+        )}
         {f === 'remake' && (
           <label className="field">{t('swapWho')}
             <input value={s.who ?? ''} placeholder={t('swapWhoHint')} onChange={(e) => set({ who: e.target.value })} />
@@ -366,9 +402,9 @@ export function Create() {
           <PromptAssistant key={f} simple={{ mode: promptModes[f], idea: s.prompt }} blocked={needAssets}
             inputs={{ refs, refNotes, firstFrame: first, lastFrame: last, seconds: f === 'remake' ? videoSeconds || undefined : frames / 24 }} onUse={(prompt, seconds) => set(f === 'remake' || !(seconds > 0) ? { prompt } : { prompt, seconds: String(seconds) })} />
         )}
-        {f !== 'remake' && !clip && !custom && <Choices label={t('ratio')} options={ratios} value={s.ratio} onChange={(ratio) => set({ ratio })} />}
-        {clip ? null : still ? (
-          <Choices label={t('quality')} options={[...imageSizes, 'custom' as const]} value={s.image} onChange={(image) => set({ image })}
+        {f !== 'remake' && !fromInput && !custom && <Choices label={t('ratio')} options={ratios} value={s.ratio} onChange={(ratio) => set({ ratio })} />}
+        {fromInput ? null : still ? (
+          <Choices label={t('quality')} options={[...stillSizes, 'custom' as const]} value={image} onChange={(image) => set({ image })}
             name={(q) => (q === 'custom' ? t('custom') : `${q} · ${imageSize(s.ratio, q).replace('x', '×')}`)} />
         ) : (
           <Choices label={t('quality')} options={f === 'remake' ? qualities : [...qualities, 'custom' as const]} value={s.quality} onChange={(quality) => set({ quality })}
@@ -381,7 +417,7 @@ export function Create() {
             <small>{t('multiple32')}</small>
           </div>
         )}
-        {!clip && !still && width > 1344 * 1.05 && height > 768 * 1.05 || (!still && f === 'remake' && ['1080p', '1440p', '2160p'].includes(s.quality)) ? <small>{t('aboveNative')}</small> : null}
+        {!fromInput && !still && width > 1344 * 1.05 && height > 768 * 1.05 || (!still && f === 'remake' && ['1080p', '1440p', '2160p'].includes(s.quality)) ? <small>{t('aboveNative')}</small> : null}
         {avatar && speech > 0 && (
           <p className="muted">{t('speechLength')} {speech.toFixed(1)} s → {frames} {t('frames')} · {(frames / 24).toFixed(1)} s{frames > 362 && ` · ${t('slowNote')}`}</p>
         )}
@@ -419,20 +455,22 @@ export function Create() {
             <small>{t('noTurboNote')}</small>
           </div>
         )}
-        <div className="field">
-          <span>{t('extraLora')}</span>
-          {extras.map((l, i) => (
-            <div className="row" key={i}>
-              <div className="grow"><PathInput value={l.name} list={loraNames} placeholder={t('pathOrName')} onChange={(name) => setExtra(i, { name })} /></div>
-              <input type="number" min="-4" max="4" step="0.05" aria-label={t('strength')} title={t('strength')} style={{ width: 90 }} value={l.strength} onChange={(e) => setExtra(i, { strength: e.target.value })} />
-              <button type="button" onClick={() => set({ extraLoras: extras.filter((_, j) => j !== i) })}>{t('remove')}</button>
+        {!ideo && (
+          <div className="field">
+            <span>{t('extraLora')}</span>
+            {extras.map((l, i) => (
+              <div className="row" key={i}>
+                <div className="grow"><PathInput value={l.name} list={loraNames} placeholder={t('pathOrName')} onChange={(name) => setExtra(i, { name })} /></div>
+                <input type="number" min="-4" max="4" step="0.05" aria-label={t('strength')} title={t('strength')} style={{ width: 90 }} value={l.strength} onChange={(e) => setExtra(i, { strength: e.target.value })} />
+                <button type="button" onClick={() => set({ extraLoras: extras.filter((_, j) => j !== i) })}>{t('remove')}</button>
+              </div>
+            ))}
+            <div className="row">
+              <button type="button" onClick={() => set({ extraLoras: [...extras, { name: '', strength: '1' }] })}>+ {t('add')}</button>
+              <small>{t('extraLoraNote')}</small>
             </div>
-          ))}
-          <div className="row">
-            <button type="button" onClick={() => set({ extraLoras: [...extras, { name: '', strength: '1' }] })}>+ {t('add')}</button>
-            <small>{t('extraLoraNote')}</small>
           </div>
-        </div>
+        )}
         <Choices label={t('steps')} options={stepChoices.map(String)} value={steps} onChange={(steps) => set({ steps })}
           name={(n) => (n === recommended ? `${n} ${t('recommended')}` : n)} />
         <div className="row">

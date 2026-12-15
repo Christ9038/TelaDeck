@@ -212,3 +212,45 @@ func TestUpscalerWeightsAreInTheCatalog(t *testing.T) {
 		t.Errorf("missing from the catalog: %v", want)
 	}
 }
+
+func TestIdeogramStackIsInTheCatalog(t *testing.T) {
+	want := map[string]string{
+		"ideogram_4.6_int8_convrot.safetensors": "diffusion_models", "qwen3vl_8b_int8_convrot.safetensors": "text_encoders",
+		"flux2-vae.safetensors": "vae",
+	}
+	for _, it := range catalog() {
+		if it.Set != "ideogram" {
+			continue
+		}
+		dest, ok := want[path.Base(it.File)]
+		// The Hugging Face repository is gated; ModelScope holds the same files.
+		if !ok || it.Dest != dest || it.MS != it.Repo || !it.Gated || len(it.SHA) != 64 || it.Size <= 0 {
+			t.Errorf("unexpected ideogram item %+v", it)
+		}
+		delete(want, path.Base(it.File))
+	}
+	if len(want) != 0 {
+		t.Errorf("missing from the catalog: %v", want)
+	}
+}
+
+// A gated Hugging Face file answers 401 without a token; the error must say what to do about it.
+func TestGatedDownloadExplainsTheLogin(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "gated", http.StatusUnauthorized) }))
+	defer srv.Close()
+	t.Setenv("HF_ENDPOINT", srv.URL)
+	t.Setenv("TELA_MODELS", t.TempDir())
+	t.Setenv("COMFYUI_MODELS", "off")
+	cfg, err := config.New(t.TempDir(), "tela", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(cfg)
+	s.items = []Item{{ID: "g", Repo: "org/gated", File: "vae/g.safetensors", Dest: "vae", Size: 10, SHA: strings.Repeat("0", 64), Gated: true}}
+	if err := s.Download("g", HuggingFace); err != nil {
+		t.Fatal(err)
+	}
+	if it := wait(t, s); it.State != "error" || !strings.Contains(it.Error, "HF_TOKEN") || !strings.Contains(it.Error, "ModelScope") {
+		t.Fatalf("%+v", it)
+	}
+}

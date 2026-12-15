@@ -31,6 +31,10 @@ export const recipes: [Key, Values][] = [
   ['omni', { checkpoint: 'fasth3_omniref_8step_pruned_int8_convrot.safetensors', quant: ['dit=int8', 'vae-video-dec=int8'], spark: 'on', ref: [''], size: '736x1312', frames: '73', steps: '8', shift: '6/3', audio: 'generate' }],
 ]
 
+// Ideogram 4.6 dev names its own checkpoint, text encoder and VAE; it ships INT8 and tela finds the other two itself.
+const ideogramFiles = ['ideogram_4.6_int8_convrot.safetensors', 'qwen3vl_8b_int8_convrot.safetensors', 'flux2-vae.safetensors']
+const ideogram = { checkpoint: ideogramFiles[0], steps: '12', format: 'png' }
+
 const toInt8 = (values: Values): Values => {
   const alt = int8For[values.checkpoint as string]
   if (!alt) return values
@@ -45,7 +49,7 @@ export function fit(values: Values, installed: string[]): Values {
   return !installed.includes(want) && installed.includes(int8For[want]) ? toInt8(values) : values
 }
 
-export type Feature = 't2v' | 'i2v' | 'fl2va' | 'ref2va' | 't2i' | 'remake' | 'avatar' | 'extend' | 'dub'
+export type Feature = 't2v' | 'i2v' | 'fl2va' | 'ref2va' | 't2i' | 'remake' | 'avatar' | 'extend' | 'dub' | 'ideogram'
 export const features: { id: Feature; icon: string; values: Values }[] = [
   { id: 't2v', icon: '🎬', values: lightx },
   { id: 'i2v', icon: '🖼️', values: lightx },
@@ -57,10 +61,11 @@ export const features: { id: Feature; icon: string; values: Values }[] = [
   // Both take a clip: the size and length come from it, so neither sets them.
   { id: 'extend', icon: '⏩', values: lightx },
   { id: 'dub', icon: '🔊', values: reference },
+  { id: 'ideogram', icon: '🖌️', values: ideogram },
 ]
 
 /** The step count each feature's distilled model or LoRA is made for; 25 for the base model without one. */
-export const defaultSteps = (feature: Feature, noTurbo = false) => (noTurbo ? 25 : ['ref2va', 't2i', 'remake', 'dub'].includes(feature) ? 6 : 8)
+export const defaultSteps = (feature: Feature, noTurbo = false) => (feature === 'ideogram' ? 12 : noTurbo ? 25 : ['ref2va', 't2i', 'remake', 'dub'].includes(feature) ? 6 : 8)
 export const stepChoices = [4, 6, 8, 10, 12, 16, 25, 32]
 
 /**
@@ -80,6 +85,7 @@ const textEncoder = /^qwen3vl_32b_minimax_h3_.*\.safetensors$/
  * otherwise ModelScope gets INT8, which is the set it has complete.
  */
 export function resolve(feature: Feature, installed: string[], source: string, large = false, noTurbo = false) {
+  if (feature === 'ideogram') return { values: ideogram as Values, missing: ideogramFiles.filter((f) => !installed.includes(f)) }
   const preset = large ? recipes.find(([key]) => key === 'hiRes')![1] : features.find((f) => f.id === feature)!.values
   const want = preset.checkpoint as string
   const alt = int8For[want]

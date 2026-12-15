@@ -338,3 +338,30 @@ func TestDubWritesAudioAndNewFlagPathsAreConfined(t *testing.T) {
 		t.Errorf("window on forced audio with an extend clip: %d", code)
 	}
 }
+
+// The requests the Ideogram card makes: an edit follows its picture's size, a fusion names one.
+func TestIdeogramRequests(t *testing.T) {
+	e := setup(t)
+	dir := e.srv.Cfg.Uploads()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pic := func(name string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	a, b := pic("a.png"), pic("b.png")
+	const ckpt = `"checkpoint":"ideogram_4.6_int8_convrot.safetensors","steps":"12","format":"png"`
+	edit := e.wait(e.submit(`{"type":"render","params":{"prompt":"blazer",`+ckpt+`,"ref":["`+a+`"],"seed":"3"}}`).ID, jobs.Completed)
+	if len(edit.Outputs) != 1 || filepath.Base(edit.Outputs[0]) != "result.png" ||
+		slices.ContainsFunc(edit.Command, func(s string) bool { return strings.HasPrefix(s, "--size") || strings.HasPrefix(s, "--snapback") }) {
+		t.Errorf("edit: outputs %v command %v", edit.Outputs, edit.Command)
+	}
+	fuse := e.wait(e.submit(`{"type":"render","params":{"prompt":"fusion",`+ckpt+`,"ref":["`+a+`","`+b+`"],"size":"1024x1280","snapback":"off"}}`).ID, jobs.Completed)
+	if !slices.Contains(fuse.Command, "--snapback=off") || !slices.Contains(fuse.Command, "--size=1024x1280") {
+		t.Errorf("fusion command %v", fuse.Command)
+	}
+}

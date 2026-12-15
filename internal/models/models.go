@@ -40,10 +40,13 @@ type Item struct {
 	Dest string `json:"dest"`
 	Set  string `json:"set"`
 	// MS is the ModelScope repository holding a byte-identical copy, if any.
-	MS   string `json:"ms,omitempty"`
-	Size int64  `json:"size"`
-	SHA  string `json:"sha256"`
-	Keep bool   `json:"keep,omitempty"` // keep the repo sub-folder under dest
+	MS string `json:"ms,omitempty"`
+	// Gated marks a Hugging Face repository that asks for a login and an accepted
+	// license first: it needs HF_TOKEN, or the ModelScope copy.
+	Gated bool   `json:"gated,omitempty"`
+	Size  int64  `json:"size"`
+	SHA   string `json:"sha256"`
+	Keep  bool   `json:"keep,omitempty"` // keep the repo sub-folder under dest
 	// Programs rather than weights: fetched from URL into the tools folder, and
 	// unpacked there when Unzip is set. Marker is a file inside Dest that exists once installed.
 	Tool   bool   `json:"tool,omitempty"`
@@ -414,6 +417,12 @@ func (s *Store) transfer(ctx context.Context, url string, isHF bool, part string
 		flags, have = flags|os.O_TRUNC, 0
 	case http.StatusPartialContent:
 		flags |= os.O_APPEND
+	case http.StatusUnauthorized, http.StatusForbidden:
+		if isHF {
+			return fmt.Errorf("download failed: %s. Hugging Face wants a login for this file: accept its license there and set HF_TOKEN, or download from ModelScope / "+
+				"下载失败：%s。Hugging Face 要求登录：请在其页面同意许可并设置 HF_TOKEN，或改用 ModelScope 下载", res.Status, res.Status)
+		}
+		return fmt.Errorf("download failed: %s", res.Status)
 	default:
 		return fmt.Errorf("download failed: %s", res.Status)
 	}

@@ -38,6 +38,7 @@
     {"k":"video-vae-decode","adv":true,"g":"model","t":"model","dir":"vae","l":["Video VAE for decoding","解码用视频 VAE"]},
     {"k":"audio-vae","adv":true,"g":"model","t":"model","dir":"vae","l":["Audio VAE","音频 VAE"]},
     {"k":"image-vae","adv":true,"g":"model","t":"combo","o":["auto","off"],"d":"auto","l":["Image VAE","图像 VAE"]},
+    {"k":"vae","g":"model","t":"model","dir":"vae","l":["VAE","VAE"],"h":["For model families that name their own VAE, such as the Flux.2 VAE of Ideogram 4.6. Normally found by itself.","给自带 VAE 的模型家族使用，例如 Ideogram 4.6 的 Flux.2 VAE。通常会自动找到。"]},
     {"k":"quant","g":"model","t":"quant","repeat":true,"l":["Quantization","量化方式"],"h":["dit nvfp4* and attn fp4 need Blackwell (text nvfp4* also runs on Ampere/Ada); w4a4 and vae-video-dec int4 need Ampere/Ada.","dit nvfp4* 和 attn fp4 需要 Blackwell（text nvfp4* 也支持 Ampere/Ada）；w4a4 和 vae-video-dec int4 需要 Ampere/Ada。"]},
     {"k":"device","g":"model","t":"int","min":0,"d":"0","l":["GPU index","GPU 序号"]},
 
@@ -54,6 +55,7 @@
     {"k":"ref-mask","g":"refs","t":"file","accept":"image,video","l":["Reference keep-mask","参考保留遮罩"]},
     {"k":"ref-vlm-drop","g":"refs","t":"onoff","d":"on","l":["VLM-side pruning","VLM 侧剪枝"]},
     {"k":"ref-cache","g":"refs","t":"combo","o":["off","auto","dna"],"d":"off","l":["Reference KV cache","参考 KV 缓存"],"h":["off, auto, dna, dna:0,3","off、auto、dna、dna:0,3"]},
+    {"k":"snapback","adv":true,"g":"refs","t":"onoff","l":["Keep the background (Ideogram)","保留原背景（Ideogram）"],"h":["Ideogram 4.6 edits: on keeps the untouched pixels of the first picture exactly as they are (the default). Turn it off for a new scene or when mixing several pictures.","Ideogram 4.6 改图：开启时第一张图里没被改动的像素原样保留（默认）。换场景或多图融合时请关闭。"]},
 
     {"k":"size","adv":true,"g":"size","t":"combo","o":["1344x768","768x1344","1920x1088","1088x1920","2560x1440","3840x2176","3552x4736","0.38mp","0.57mp","0.92mp","736x1312","1312x736","1280x704","16mp"],"d":"0.92mp","l":["Size","尺寸"],"h":["WxH or megapixels such as 0.92mp.","WxH 或百万像素，如 0.92mp。"]},
     {"k":"width","adv":true,"g":"size","t":"int","min":32,"l":["Width","宽"],"h":["Set both width and height; multiples of 32.","宽高需同时设置，且为 32 的倍数。"]},

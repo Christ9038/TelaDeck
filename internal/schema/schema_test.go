@@ -105,6 +105,7 @@ func TestValidateNewTelaFlags(t *testing.T) {
 		{"from": {"/a.png"}, "seed": {"7"}}, // the saved settings carry the prompt
 		{"prompt": {"x"}, "metadata": {"sidecar"}, "offline": {"on"}, "swiglu-quant": {"off"}, "sampler": {"res_2s"}, "refiner-residency": {"host"}},
 		{"prompt": {"x"}, "dial": {"none", "warm:0.8:hold"}},
+		{"prompt": {"x"}, "checkpoint": {"ideogram_4.6_int8_convrot.safetensors"}, "ref": {"/a.png"}, "snapback": {"off"}, "vae": {"flux2-vae.safetensors"}},
 	}
 	for _, p := range ok {
 		if err := Validate("render", p); err != nil {
