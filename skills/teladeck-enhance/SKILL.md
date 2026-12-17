@@ -9,7 +9,9 @@ Hub rules and the helper are in the `teladeck` skill. These are `enhance` jobs: 
 
 ## Upscale (`page:upscale`)
 
-`up-height` is the target height in pixels (up to 2304 in one pass; larger targets run in 2x passes, at most 4x the source height). The width follows the source's aspect ratio. A picture can be upscaled too.
+`up-height` is the target **pixel height** (up to 4096; the target may be at most 4x the source height, done as one or two native 2x runs followed by an exact resize). The width follows the source's aspect ratio, and no side may pass 4096. A picture can be upscaled too.
+
+**Portrait videos:** the common names 1080p, 1440p and 4K (2160) refer to the short side, so for a portrait source give `up-height` = target short side x source height / source width. 4K for a 768x1344 video is `3780` (result 2160x3780, two 2x runs); `2160` would only make 1234x2160. The web UI does this conversion for you; the API does not. Use `GET /api/enhance/probe` for the source size.
 
 | Choice | `up-model` | When |
 |---|---|---|

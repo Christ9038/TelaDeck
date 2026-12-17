@@ -154,7 +154,7 @@
   ],
   "enhance": [
     {"k":"input","g":"basic","t":"file","accept":"video,image","l":["Source","来源素材"],"h":["A video, or an image for upscaling only.","视频；图片只能放大。"]},
-    {"k":"up-height","g":"size","t":"int","min":0,"max":2304,"d":"0","l":["Upscale to height","放大到高度"],"h":["Pixels; 0 keeps the size. The width follows the source aspect ratio.","像素；0 表示不放大。宽度按原画面比例计算。"]},
+    {"k":"up-height","g":"size","t":"int","min":0,"max":4096,"d":"0","l":["Upscale to height","放大到高度"],"h":["Pixels high; 0 keeps the size. The width follows the source aspect ratio, so for a portrait video 2160 is the long side: use height = short side x height / width (4K for a 768x1344 portrait is 3780).","像素高度；0 表示不放大。宽度按原画面比例计算，所以竖屏视频的 2160 是长边：高度 = 目标短边 × 原高 / 原宽（768x1344 的竖屏 4K 是 3780）。"]},
     {"k":"up-model","g":"model","t":"enum","o":["relayvsr","7b","7b-sharp","3b"],"d":"relayvsr","l":["Upscaler model","放大模型"],"h":["RelayVSR is the fast one. SeedVR2 is slower and adds natural texture: 7B is the most natural, 7B Sharp crisper, 3B lighter.","RelayVSR 速度快。SeedVR2 更慢，但纹理更自然：7B 最自然，7B Sharp 更锐利，3B 更轻。"]},
     {"k":"up-detail","g":"model","t":"float","min":0,"max":1,"d":"1","l":["RelayVSR detail","RelayVSR 细节强度"],"h":["Residual sharpness from 0 to 1; lower is softer. RelayVSR only.","残差锐度，0 到 1，越低越柔和。仅 RelayVSR。"]},
     {"k":"up-color-fix","g":"model","t":"enum","o":["lab","wavelet","adain","off"],"d":"lab","l":["SeedVR2 color fix","SeedVR2 颜色校正"],"h":["Keeps the colors of the source. SeedVR2 only.","保持原画面的色彩。仅 SeedVR2。"]},

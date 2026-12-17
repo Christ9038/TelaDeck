@@ -37,6 +37,14 @@ func TestPlanSizesAndPasses(t *testing.T) {
 			t.Errorf("%d: output %dx%d fit=%v", c.height, pl.OutW, pl.OutH, pl.Fit)
 		}
 	}
+	// A portrait 4K (2160 on the short side) is 2160 wide and 3780 high for a 768x1344 source: two 2x runs, not the single run 2160 high would give.
+	portrait, err := makePlan(Media{W: 768, H: 1344, FPS: 24, Frames: 10}, Options{UpHeight: 3780})
+	if err != nil || len(portrait.Passes) != 2 || portrait.OutW != 2160 || portrait.OutH != 3780 {
+		t.Errorf("portrait 4K: %+v, %v", portrait, err)
+	}
+	if _, err := makePlan(Media{W: 768, H: 1344, FPS: 24, Frames: 10}, Options{UpHeight: 4100}); err == nil {
+		t.Error("a height above 4096 must fail")
+	}
 	if _, err := makePlan(h3, Options{UpHeight: 768}); err == nil {
 		t.Error("an upscale to the source height must fail")
 	}

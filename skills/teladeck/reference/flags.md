@@ -237,7 +237,7 @@ Every key below is a field of `params` in `POST /api/jobs` with the job `type` o
 
 | key | type | meaning |
 |---|---|---|
-| `up-height` | int [0..2304], default `0` | Upscale to height. Pixels; 0 keeps the size. The width follows the source aspect ratio. |
+| `up-height` | int [0..4096], default `0` | Upscale to height. Pixels high; 0 keeps the size. The width follows the source aspect ratio, so for a portrait video 2160 is the long side: use height = short side x height / width (4K for a 768x1344 portrait is 3780). |
 
 ### Model & precision
 

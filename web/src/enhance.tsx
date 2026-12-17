@@ -69,7 +69,7 @@ export function plan(m: Media, height: number, fps: number) {
     const ratio = height / m.height
     const w = even(m.width * ratio)
     if (ratio > 4) problem = 'enhTooBig'
-    else if (w > 4096) problem = 'enhTooWide'
+    else if (w > 4096 || height > 4096) problem = 'enhTooWide'
     for (let f = 2, k = 0; k < (ratio > 2 ? 2 : 1); f *= 2, k++) steps.push([m.width * f, m.height * f])
     outW = w
     outH = even(height)
@@ -222,7 +222,9 @@ export function Enhance({ kind, embedded }: { kind: Tool; embedded?: boolean }) 
   }, [s.input, lang])
 
   const up = kind === 'upscale'
-  const height = up ? Number(s.height) || 0 : 0
+  // 1080p, 1440p and 4K (2160) name the short side, as for video everywhere; the server takes the pixel height.
+  const target = up ? Number(s.height) || 0 : 0
+  const height = target > 0 && media && media.width < media.height ? even((target * media.height) / media.width) : target
   const fps = Number(s.fps) || 0
   const image = kindOf(s.input) === 'image'
   const p = media ? plan(media, height, image ? 0 : fps) : undefined
@@ -251,7 +253,7 @@ export function Enhance({ kind, embedded }: { kind: Tool; embedded?: boolean }) 
     setBusy(true)
     setError('')
     const params: Record<string, string | boolean> = { input: s.input, crf: s.crf, preset: s.preset, 'keep-audio': s.keepAudio, gpu: s.gpu }
-    if (height > 0) Object.assign(params, { 'up-height': s.height, 'up-model': s.model, 'up-detail': s.detail, 'up-color-fix': s.colorFix, 'up-batch': s.batch, 'up-overlap': s.overlap, 'up-tile': s.tile, 'up-seed': s.seed, 'up-vram': s.vram })
+    if (height > 0) Object.assign(params, { 'up-height': String(height), 'up-model': s.model, 'up-detail': s.detail, 'up-color-fix': s.colorFix, 'up-batch': s.batch, 'up-overlap': s.overlap, 'up-tile': s.tile, 'up-seed': s.seed, 'up-vram': s.vram })
     if (fps > 0 && !image) Object.assign(params, { fps: s.fps, 'rife-model': s.rifeModel, 'rife-uhd': s.uhd, 'rife-tta': s.tta })
     try {
       await submitJob(params)
@@ -288,8 +290,8 @@ export function Enhance({ kind, embedded }: { kind: Tool; embedded?: boolean }) 
             <Chips label={t('enhTarget')} options={[...heights, 'custom']} value={heights.includes(s.height) ? s.height : 'custom'}
               onChange={(v) => set({ height: v === 'custom' ? '1200' : v })} name={(v) => (v === 'custom' ? t('custom') : `${v}p`)} />
             {!heights.includes(s.height) && (
-              <div className="row"><span>{t('height')}</span>
-                <input type="number" min="64" max="2304" step="2" style={{ width: 110 }} value={s.height} onChange={(e) => set({ height: e.target.value })} />
+              <div className="row"><span>{t('shortSide')}</span>
+                <input type="number" min="64" max="4096" step="2" style={{ width: 110 }} value={s.height} onChange={(e) => set({ height: e.target.value })} />
                 <small>{t('enhTargetNote')}</small></div>
             )}
             <Chips label={t('enhModel')} options={['relayvsr', '7b', '7b-sharp', '3b']} value={s.model} onChange={(model) => set({ model })} name={(v) => t(modelNames[v])} note={t('enhModelNote')} />

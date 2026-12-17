@@ -180,8 +180,8 @@ func makePlan(m Media, o Options) (Plan, error) {
 			return pl, fmt.Errorf("the target is more than %dx the source height / 目标高度超过原视频的 %d 倍", maxScale, maxScale)
 		}
 		w := even(float64(m.W) * ratio)
-		if w > 4096 {
-			return pl, fmt.Errorf("the target width %d is above the 4096 limit / 目标宽度 %d 超过 4096 上限", w, w)
+		if w > 4096 || o.UpHeight > 4096 {
+			return pl, fmt.Errorf("the target %dx%d has a side above the 4096 limit / 目标 %dx%d 有一边超过 4096 上限", w, o.UpHeight, w, o.UpHeight)
 		}
 		// The native models scale by 2; a target further away takes a second run.
 		passes := 1
