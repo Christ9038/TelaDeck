@@ -99,6 +99,8 @@ make linux        # 生成 dist/teladeck-linux-amd64
 
 所有任务会先整体校验再排队，有一处错误就一个都不排。每次调用最多 200 个任务。返回（`202`）任务 id 列表，用 `GET /api/jobs/{id}` 查看进度和输出。**API 与模板**页会列出你的模板，并附可直接复制的调用示例。
 
+**给 AI agent 用**：`skills/teladeck/` 里有现成的 skill，`SKILL.md` 写明接口、配方和使用规则，`teladeck.py` 是无依赖的小工具，一次调用完成上传、排队、等待和下载。
+
 其他路由：`GET/POST /api/jobs`、`POST /api/jobs/{id}/cancel`、`GET /api/events`（服务端推送）、`GET /api/models`、`POST /api/models/download`、`GET /api/templates`、`DELETE /api/templates/{name}`。
 
 通过 API 做数字人口播时，请自己传 `frames`（语音秒数乘 24 帧）。界面会在语音前补 0.6 秒静音；如果开头的字很重要，请在自己的音频前也补上。

@@ -99,6 +99,8 @@ Everything the UI does goes through `/api/*`, and `tela serve`-compatible routes
 
 Everything is validated before the first job is queued, so one mistake queues nothing. At most 200 jobs per call. The reply lists job ids (`202`); `GET /api/jobs/{id}` shows progress and outputs. The **API & templates** page lists your templates with ready-to-copy calls.
 
+**For AI agents**, `skills/teladeck/` holds a ready-made skill: a `SKILL.md` with the API, the recipes and the rules, and `teladeck.py`, a dependency-free helper that uploads, queues, waits and downloads in one call.
+
 Other routes: `GET/POST /api/jobs`, `POST /api/jobs/{id}/cancel`, `GET /api/events` (server-sent events), `GET /api/models`, `POST /api/models/download`, `GET /api/templates`, `DELETE /api/templates/{name}`.
 
 For a talking avatar through the API, pass `frames` yourself (the speech length times 24 fps). The UI adds a 0.6 s silent lead-in before the speech; do the same in your audio if the first words matter.
