@@ -99,7 +99,7 @@ make linux        # 生成 dist/teladeck-linux-amd64
 
 所有任务会先整体校验再排队，有一处错误就一个都不排。每次调用最多 200 个任务。返回（`202`）任务 id 列表，用 `GET /api/jobs/{id}` 查看进度和输出。**API 与模板**页会列出你的模板，并附可直接复制的调用示例。
 
-**给 AI agent 用**：`skills/teladeck/` 里有现成的 skill，`SKILL.md` 写明接口、配方和使用规则，`teladeck.py` 是无依赖的小工具，一次调用完成上传、排队、等待和下载。
+**给 AI agent 用**：`skills/` 里有六个现成的 skill：`teladeck`（连接方式、使用规则、完整的接口和参数参考，以及无依赖的小工具 `teladeck.py`，一次调用完成上传、排队、等待和下载），另有 `teladeck-image`、`teladeck-video`、`teladeck-edit`、`teladeck-enhance`、`teladeck-admin`。它们合起来覆盖界面上的每个页面和功能。新增参数、接口、页面或功能而没写进 skill 时，`go test ./skills` 会报错；参数参考用 `UPDATE_SKILLS=1 go test ./skills` 重新生成。
 
 其他路由：`GET/POST /api/jobs`、`POST /api/jobs/{id}/cancel`、`GET /api/events`（服务端推送）、`GET /api/models`、`POST /api/models/download`、`GET /api/templates`、`DELETE /api/templates/{name}`。
 

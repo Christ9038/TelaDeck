@@ -1,0 +1,51 @@
+---
+name: teladeck-enhance
+description: Upscale and interpolate on the TelaDeck server. Raise the resolution of a video or picture (RelayVSR fast, SeedVR2 7B, 7B Sharp, 3B) up to 4x, and add frames with RIFE (24 to 48, 60 or 120 fps), alone or together. Use after generating, or on any clip the user already has.
+---
+
+# Upscale and interpolate
+
+Hub rules and the helper are in the `teladeck` skill. These are `enhance` jobs: `python3 teladeck.py job --type enhance '<json>'`. A video goes in (upload it first), a video comes out. Audio is kept (`keep-audio`). Check what the server can do with `GET /api/enhance/status` (ffmpeg, RIFE and the model weights present) and a source's size and frame rate with `GET /api/enhance/probe?path=<path>`.
+
+## Upscale (`page:upscale`)
+
+`up-height` is the target height in pixels (up to 2304 in one pass; larger targets run in 2x passes, at most 4x the source height). The width follows the source's aspect ratio. A picture can be upscaled too.
+
+| Choice | `up-model` | When |
+|---|---|---|
+| Fast, the usual choice | `relayvsr` | 1080p to 1440p, about 10 to 20 s for a 3 s clip. `up-detail` 0..1 (default 1) sets sharpness. |
+| Natural texture | `7b` | Slower, adds natural detail. |
+| Crisper | `7b-sharp` | Slower, more texture. |
+| Lighter | `3b` | Less memory than 7B. |
+
+SeedVR2 models (`7b`, `7b-sharp`, `3b`) also take `up-color-fix` (`lab`, `wavelet`, `adain`, `off`), `up-batch` (chunk of 4n+1 frames), `up-overlap`, `up-tile` (`auto`, `off`, or e.g. `512`; saves memory at 4K) and `up-seed`. `up-vram` (`auto`, `3gb` to `24gb`) trades speed for memory on smaller cards. The target height must exceed the source height.
+
+```json enhance
+{"input":"/server/uploads/clip.mp4","up-height":"1080","up-model":"relayvsr"}
+```
+
+```json enhance
+{"input":"/server/uploads/clip.mp4","up-height":"1440","up-model":"7b-sharp","up-color-fix":"lab"}
+```
+
+The UI's presets, for reference: Fast 1080p and Balanced 1440p (RelayVSR), Ultra 4K (RelayVSR, two 2x runs: `"up-height":"2160"`), Crisp 1440p (SeedVR2 7B Sharp).
+
+## Interpolate (`page:interpolate`)
+
+`fps` is the target frame rate and must exceed the source's. The model is RIFE (`rife-model`, default `rife-v4.26`; the server lists the others in `rifeModels`). Measured on a 3 s 1280x704 clip: 24 to 48 fps in about 10 s, 24 to 60 in 11 s, so interpolation is cheap. 48 fps (exactly twice the frames) is the safe choice, 60 fps for screens, 120 only for 120 Hz displays. `rife-uhd` helps 4K sources, `rife-tta` is slightly better and about twice as slow. Fast, large motion (waving hands, whip pans) can ghost, as with any interpolation.
+
+```json enhance
+{"input":"/server/uploads/clip.mp4","fps":"48","rife-model":"rife-v4.26"}
+```
+
+## Both at once
+
+Give `up-height` and `fps` in one job: it upscales first and interpolates afterwards, which is cheaper than the other order.
+
+```json enhance
+{"input":"/server/uploads/clip.mp4","up-height":"1080","up-model":"relayvsr","fps":"48"}
+```
+
+Output quality: `crf` (0..51, default 16, lower is bigger and better) and `preset` (encoder speed, `ultrafast` to `veryslow`, default `medium`). `gpu` picks the card.
+
+Covers (checked by tests): `page:upscale` `page:interpolate`

@@ -1,84 +1,77 @@
 ---
 name: teladeck
-description: Generate and edit pictures (Ideogram 4.6) and make videos (MiniMax H3: text to video, continue a clip, dub a clip, upscale) on the GPU machine through its TelaDeck HTTP API. Use when asked to make, edit or combine an image with text in it, to continue or dub or upscale a video, or to check what the TelaDeck/tela server is doing.
+description: Start here for anything on the TelaDeck GPU server (the web UI and API in front of the tela generator for MiniMax H3 video and Ideogram 4.6 pictures). Covers how to reach it, how jobs work (upload, queue, wait, download, cancel), the shared rules for one GPU, the helper script and every API route. Then points to the skills for pictures, video, editing, upscaling and server administration.
 ---
 
-# TelaDeck: image and video generation on the GPU box
+# TelaDeck: the hub
 
-TelaDeck is a web UI and API in front of the `tela` generator. One GPU does one job at a time and TelaDeck queues the rest, so **always go through its API; never run `tela` over ssh**, which would fight the queue for GPU memory.
+TelaDeck queues jobs for one GPU and runs them through `tela`. **Always go through its HTTP API; never run `tela` over ssh**, which would fight the queue for GPU memory.
 
-- Server: `http://192.168.0.200:8080` (override with `TELADECK_URL`). No login.
-- Helper: `teladeck.py` in this folder. Python 3, standard library only. It uploads files, queues a job, waits, downloads the results and prints their local paths.
+- Server: `http://192.168.0.200:8080` (set `TELADECK_URL` to change it). No login, anyone on the network can use it.
+- Helper: `teladeck.py` in this folder. Python 3, standard library only.
 
-## Quick start
+## Which skill
 
-```bash
-python3 teladeck.py status            # server, tela version, queue, installed checkpoints
-python3 teladeck.py image "A poster reading \"MILANO DESIGN WEEK\" in bold black type on cream paper" --out ./out
-python3 teladeck.py image "Change the jacket to a charcoal blazer, keep the face and background" --ref photo.png --out ./out
-python3 teladeck.py image "The woman from the first image wearing the jacket from the second image" --ref a.png --ref b.png --size 1024x1280
-```
+| You want | Skill |
+|---|---|
+| A new picture, edit a picture, combine pictures, text in pictures, high resolution stills | `teladeck-image` |
+| Any video: text, image, first and last frame, references, character swap, talking head, continue, dub, long video, storyboard, batch, writing the prompt | `teladeck-video` |
+| Change part of a picture or video: mask, FaceFix, ControlNet, replay a result | `teladeck-edit` |
+| Higher resolution video or picture, more frames per second | `teladeck-enhance` |
+| Models, downloads, reference modules, quantizing, settings, the resident renderer, templates, the prompt assistant, system checks | `teladeck-admin` |
 
-Each call prints progress to stderr and the saved file paths to stdout (`<out>/<jobid>_result.png`). Exit code 1 and an `error:` line mean the job failed or was refused; read the message, fix the cause, do not just retry. A picture takes about 5 to 15 seconds once it starts.
+Parameters for every job type are listed in `reference/flags.md` (generated from the server's schema, always complete). Every route is in `reference/api.md`.
 
-`--ref` takes a local file (uploaded for you) or a path that already exists on the server. Up to three references.
-
-### The three picture modes
-
-| Mode | Call | What happens |
-|---|---|---|
-| New picture | `image "prompt" [--size WxH]` | Default 1024x1024. Sides are multiples of 32, at most 4096, aspect at most 6:1. |
-| Edit one picture | `image "prompt" --ref a.png` | Output has the picture's own size. The untouched background is kept pixel for pixel. Add `--no-keep-background` to change the whole scene or the light. |
-| Combine 2 or 3 pictures | `image "prompt" --ref a.png --ref b.png [--size WxH]` | Name what to take from each: "the woman from the first image", "the coat from the second image". Background keeping is turned off for you. |
-
-Prompt tips for Ideogram 4.6: put exact visible text in double quotes, describe layout and lighting in plain sentences, and for edits say what must stay unchanged. It is CFG-free: do not send a negative prompt or `cfg` above 1.
-
-## Anything else: `job`
-
-`teladeck.py job '<json params>' [--type render|enhance]` queues any job and waits for it. Params are strings or lists of strings; `GET /api/schema` lists every field. Validation runs first, so a mistake queues nothing and the reply says what is wrong.
-
-Video recipes (checkpoints are on the server; `status` lists them). Replace the quoted values.
+## The helper
 
 ```bash
-# Text to video: 73 frames = 3 s at 24 fps. Frames must be 17k+5 (73, 124, 141, ...).
-python3 teladeck.py job '{"checkpoint":"minimax_h3_fl2va_pruned_int8_convrot.safetensors","quant":["dit=int8","vae-video-dec=int8"],"lora":["minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors:1.0"],"sampler":"euler","cfg":"1.0","shift":"6/3","knots":"1.0,0.976744,0.947368,0.909091,0.857143,0.782609,0.666667,0.461538,0.0","audio":"generate","spark":"on","size":"1280x704","frames":"73","seed":"-1","prompt":"..."}'
-
-# Continue a clip (keeps its size; frames is the TOTAL length and must exceed the clip's)
-#   same params as above, minus size, plus:  "extend":["/server/path/clip.mp4"],"frames":"124"
-#   add ":no-audio" after the path to drop the clip's own sound.
-
-# Dub a silent clip: picture untouched, new sound. "format":"wav" gives the sound only.
-python3 teladeck.py job '{"checkpoint":"minimax_h3_ref2va_pruned_int8_convrot.safetensors","quant":["dit=int8","text=int8"],"spark":"on","lora":["pika_h3_flex_ref2va_v1_bf16.safetensors:1.0:fold"],"dub":"/server/path/clip.mp4","seed":"42","prompt":"Steady rain on cobblestones, distant traffic."}'
-
-# Upscale a video or picture (RelayVSR, up to 4x). Add "fps":"48" to interpolate frames as well.
-python3 teladeck.py job --type enhance '{"input":"/server/path/clip.mp4","up-height":"1080","up-model":"relayvsr"}'
+python3 teladeck.py status                       # server, tela version, queue, installed checkpoints
+python3 teladeck.py upload clip.mp4 photo.png    # prints the server path of each
+python3 teladeck.py image "prompt" [--ref a.png]... [--size WxH]    # Ideogram picture, see teladeck-image
+python3 teladeck.py job '<params json>' [--type render|enhance|refmod|quantize] [--out DIR]
+python3 teladeck.py wait JOB_ID [--out DIR]      # wait for a job and download its results
+python3 teladeck.py jobs [--status running|queued|completed|failed|canceled] [--limit N]
+python3 teladeck.py log JOB_ID [--tail N]        # the job's log without colour codes
+python3 teladeck.py cancel JOB_ID
+python3 teladeck.py prompt "idea" [--seconds N] [--mode t2va|i2va|fl2va|l2va|ref2va] [--ref FILE]... [--first FILE] [--last FILE]
+python3 teladeck.py api METHOD PATH ['{"json":"body"}']    # any route in reference/api.md
 ```
 
-Upload a local clip first to get its server path: `python3 teladeck.py upload clip.mp4`.
+`job` and `image` print progress to stderr and the downloaded files' paths to stdout, one per line, as `<out>/<jobid>_<name>`. Exit code 1 plus an `error:` line means the request was refused or the job failed. The default `--out` is `./teladeck-out`.
+
+## How a job works
+
+1. **Files first.** Anything the job reads (pictures, clips, audio, masks) must be on the server. `upload` puts a local file there and returns its path; `image` and `prompt` do that for you. Files already on the server are used by path. A bare file name also works for files in the uploads folder.
+2. **Queue.** `POST /api/jobs {"type":..., "params":{...}}`. Parameters are strings or lists of strings (numbers and booleans are converted). Everything is validated before it is queued, so a refused request costs nothing, and the error says what to change. `POST /api/preview` with the same body only validates and shows the tela command line; use it to check an unfamiliar combination.
+3. **Wait.** `GET /api/jobs/{id}` until `status` is `completed`, `failed` or `canceled`. `step` and `steps` show progress. A failed job has `error`.
+4. **Collect.** `outputs` lists result files on the server; `GET /api/file?path=...&download=1` fetches one. The result file itself carries its exact settings (see "replay" in `teladeck-edit`).
+
+Common conventions:
+
+- **Frames** for video are `17k+5` at 24 fps: 73 (3 s), 124 (5 s), 141, 209, 362 (15 s). tela rounds up when they do not fit. `frames` is a string: `"73"`.
+- **Size** is `WxH` (multiples of 32) or megapixels such as `0.92mp`. Video is native at 1344x768 or 768x1344 and works up to about 1920x1088; pictures run up to 4096.
+- **Seed**: `"-1"` is random. A fixed seed repeats the same result with the same settings.
+- **Checkpoint names** are file names under `diffusion_models/` on the server; `status` lists the installed ones. A missing one is a download job (see `teladeck-admin`), not something to work around.
+- **`<Picture 1>`, `<Video 1>`, `<Audio 1>`** in a prompt refer to the `ref` entries of that kind in order.
 
 ## Rules
 
-1. **One job at a time.** Wait for `completed` before queuing the next. `status` shows `running` and `queued`; if others are waiting, tell the user how long it may take instead of piling on. Do not queue batches above a handful without asking.
-2. **Read errors, do not loop.** A `failed` job carries a reason (`out of memory`, a missing model, a refused combination). Fix the parameter, or report it. Retrying the same request will fail the same way.
-3. **Do not change the server.** No restarting, no `POST /api/models/download`, no deleting jobs or files that you did not create, no `PUT /api/settings`. If a checkpoint is missing, say so and ask.
-4. **Ideogram 4.6 is licensed for non-commercial use only.** Say so if the pictures are meant for a product, an ad or sale. The H3 models have their own terms.
-5. **There is no login.** Anyone on the network can use this server. Do not put private pictures through it unless the user wants that, and do not expose the address outside the user's network.
-6. Results stay on the server under the job's folder too. `teladeck.py` downloads copies; give the user the local paths.
+1. **One job at a time.** Wait for `completed` before the next. `status` shows `running` and `queued`; if people are waiting, say how long it may take instead of piling on. Ask before queuing more than a handful.
+2. **Read errors, do not loop.** A failed job gives a reason (out of memory, a missing model, a refused combination). Change the parameter or report it. The same request fails the same way.
+3. **Do not change the server** (restart, delete jobs or files you did not create, download models, change settings, quantize) unless the user asked for exactly that. `teladeck-admin` says how once they have.
+4. **Licences.** Ideogram 4.6 is non-commercial only. The H3 models have their own terms. Say so when the output is for a product or an ad.
+5. **No login.** Do not send private material through unless the user wants that, and do not expose the address outside their network.
+6. Results also stay on the server under the job's folder. Give the user the local paths the helper printed.
 
-## Raw API (when Python is not available)
-
-All JSON; errors come back as `{"error":{"message","message_zh"}}`.
+## When Python is not available
 
 ```bash
 B=http://192.168.0.200:8080
-curl -s $B/api/system                                          # running, queued, tela, telaOK
-curl -s -F file=@photo.png $B/api/files                        # -> [{"path": "/server/path.png", ...}]
-curl -s -X POST $B/api/jobs -H 'Content-Type: application/json' \
-  -d '{"type":"render","params":{"checkpoint":"ideogram_4.6_int8_convrot.safetensors","steps":"12","format":"png","size":"1024x1024","seed":"-1","prompt":"..."}}'   # 202 -> job with "id"
-curl -s $B/api/jobs/$ID                                        # status: queued|running|completed|failed|canceled; step, steps, outputs, error
+curl -s $B/api/system
+curl -s -F file=@photo.png $B/api/files                         # -> [{"path":"/server/path.png",...}]
+curl -s -X POST $B/api/jobs -H 'Content-Type: application/json' -d '{"type":"render","params":{...}}'
+curl -s $B/api/jobs/$ID
 curl -s "$B/api/file?path=/server/path/result.png&download=1" -o result.png
-curl -s -X POST $B/api/jobs/$ID/cancel                         # only for a job you started
-curl -s -X POST $B/api/preview -H 'Content-Type: application/json' -d '{...same body...}'   # shows the tela command without running it
 ```
 
-Single-picture edit adds `"ref":["/server/path.png"]` and no `size`; combining adds `"ref":[a,b]`, `"size"` and `"snapback":"off"`.
+Covers (checked by tests): `page:simple` `page:generate` `page:api` `page:jobs`

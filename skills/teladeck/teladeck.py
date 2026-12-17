@@ -6,12 +6,18 @@
   teladeck.py image "prompt" [--ref FILE]... [--size 1024x1024] [--seed N] [--keep-background|--no-keep-background] [--out DIR]
   teladeck.py job '<json params>' [--type render|enhance] [--out DIR]
   teladeck.py wait JOB_ID [--out DIR]
+  teladeck.py jobs [--status running|queued|completed|failed|canceled] [--limit N]
+  teladeck.py log JOB_ID [--tail N]
+  teladeck.py cancel JOB_ID
+  teladeck.py api METHOD PATH [JSON_BODY]
+  teladeck.py prompt "idea" [--seconds N] [--mode t2va|i2va|fl2va|l2va|ref2va] [--ref FILE]... [--first FILE] [--last FILE]
 
 The server is read from $TELADECK_URL (default http://192.168.0.200:8080).
 Every command prints what it did; the last lines are the local result paths.
 """
 import argparse
 import json
+import re
 import mimetypes
 import os
 import sys
@@ -94,6 +100,18 @@ def wait(job_id, timeout=3600):
         time.sleep(2)
 
 
+def clean_log(text):
+    """tela draws progress with colour codes, carriage returns and block-character previews; keep the words."""
+    lines = []
+    for raw in text.replace("\r", "\n").splitlines():
+        line = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", raw)
+        line = re.sub(r"\x1b?\[[0-9;]*$", "", line)  # an escape cut off at the end of the log
+        line = re.sub(r"[▀▄█░▒▓]{3,}", "", line).strip()
+        if line:
+            lines.append(line)
+    return lines
+
+
 def fetch(job, out):
     os.makedirs(out, exist_ok=True)
     paths = []
@@ -107,6 +125,31 @@ def fetch(job, out):
             f.write(call("GET", f"/api/file?{q}", raw=True))
         paths.append(dest)
     return paths
+
+
+def write_prompt(body):
+    """Asks the server's LLM for an H3 video prompt; the reply is a stream of data: lines."""
+    req = urllib.request.Request(BASE + "/api/prompt", data=json.dumps(body).encode(), method="POST",
+                                 headers={"Content-Type": "application/json"})
+    result = error = None
+    try:
+        with urllib.request.urlopen(req, timeout=300) as r:
+            for raw in r:
+                line = raw.decode(errors="replace").strip()
+                if not line.startswith("data:"):
+                    continue
+                ev = json.loads(line[5:])
+                result = ev.get("result", result)
+                error = ev.get("error", error)
+    except urllib.error.HTTPError as e:
+        try:
+            err = json.loads(e.read())["error"]
+            sys.exit(f"error: prompt: {e.code} {err.get('message_zh') or err.get('message')}")
+        except ValueError:
+            sys.exit(f"error: prompt: {e.code} {e.reason}")
+    if error:
+        sys.exit(f"error: prompt: {error.get('message_zh') or error.get('message')}")
+    return result or {}
 
 
 def finish(job, out):
@@ -137,6 +180,13 @@ def main():
     p.add_argument("--no-keep-background", dest="keep", action="store_false")
     p = sub.add_parser("job"); p.add_argument("params"); p.add_argument("--type", default="render"); p.add_argument("--out", default="teladeck-out")
     p = sub.add_parser("wait"); p.add_argument("id"); p.add_argument("--out", default="teladeck-out")
+    p = sub.add_parser("jobs"); p.add_argument("--status"); p.add_argument("--limit", type=int, default=15)
+    p = sub.add_parser("log"); p.add_argument("id"); p.add_argument("--tail", type=int, default=40)
+    p = sub.add_parser("cancel"); p.add_argument("id")
+    p = sub.add_parser("prompt"); p.add_argument("idea"); p.add_argument("--seconds", type=float, default=0)
+    p.add_argument("--mode", default=""); p.add_argument("--ref", action="append", default=[])
+    p.add_argument("--first", default=""); p.add_argument("--last", default="")
+    p = sub.add_parser("api"); p.add_argument("method"); p.add_argument("path"); p.add_argument("body", nargs="?")
     a = ap.parse_args()
 
     if a.cmd == "status":
@@ -174,6 +224,37 @@ def main():
         finish(wait(submit(a.type, params)), a.out)
     elif a.cmd == "wait":
         finish(wait(a.id), a.out)
+    elif a.cmd == "jobs":
+        rows = call("GET", "/api/jobs")
+        rows = [j for j in rows if not a.status or j["status"] == a.status]
+        rows.sort(key=lambda j: j["created"], reverse=True)
+        for j in rows[: a.limit]:
+            r = j["request"]
+            ps = r.get("params") or {}
+            what = next((ps[k][0] if isinstance(ps[k], list) else ps[k] for k in ("prompt", "input", "output") if ps.get(k)), "")
+            print(f"{j['id']}  {j['status']:<9} {r['type']:<8} {str(what).replace(chr(10), ' ')[:70]}")
+    elif a.cmd == "log":
+        text = call("GET", f"/api/jobs/{a.id}/log", raw=True).decode(errors="replace")
+        print("\n".join(clean_log(text)[-a.tail:]))
+    elif a.cmd == "cancel":
+        call("POST", f"/api/jobs/{a.id}/cancel")
+        print(f"cancel requested for {a.id}")
+    elif a.cmd == "prompt":
+        body = {"idea": a.idea, "seconds": a.seconds, "mode": a.mode,
+                "refs": [server_path(r) for r in a.ref],
+                "firstFrame": server_path(a.first) if a.first else "", "lastFrame": server_path(a.last) if a.last else ""}
+        res = write_prompt(body)
+        for w in (res.get("warnings") or []) + [i.get("en", str(i)) if isinstance(i, dict) else str(i) for i in (res.get("issues") or [])]:
+            say("note:", w)
+        say("mode:", res.get("mode"))
+        print(res.get("text", ""))
+    elif a.cmd == "api":
+        body = json.loads(a.body) if a.body else None
+        out = call(a.method.upper(), a.path, body, raw=True)
+        try:
+            print(json.dumps(json.loads(out), ensure_ascii=False, indent=2))
+        except ValueError:
+            sys.stdout.buffer.write(out)
 
 
 if __name__ == "__main__":

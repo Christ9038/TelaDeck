@@ -99,7 +99,7 @@ Everything the UI does goes through `/api/*`, and `tela serve`-compatible routes
 
 Everything is validated before the first job is queued, so one mistake queues nothing. At most 200 jobs per call. The reply lists job ids (`202`); `GET /api/jobs/{id}` shows progress and outputs. The **API & templates** page lists your templates with ready-to-copy calls.
 
-**For AI agents**, `skills/teladeck/` holds a ready-made skill: a `SKILL.md` with the API, the recipes and the rules, and `teladeck.py`, a dependency-free helper that uploads, queues, waits and downloads in one call.
+**For AI agents**, `skills/` holds six ready-made skills: `teladeck` (connection, rules, the complete API and parameter reference, and `teladeck.py`, a dependency-free helper that uploads, queues, waits and downloads in one call), plus `teladeck-image`, `teladeck-video`, `teladeck-edit`, `teladeck-enhance` and `teladeck-admin`. Together they cover every page and feature of the UI. `go test ./skills` fails when a new parameter, route, page or feature is not covered, and regenerates the parameter reference with `UPDATE_SKILLS=1`.
 
 Other routes: `GET/POST /api/jobs`, `POST /api/jobs/{id}/cancel`, `GET /api/events` (server-sent events), `GET /api/models`, `POST /api/models/download`, `GET /api/templates`, `DELETE /api/templates/{name}`.
 
