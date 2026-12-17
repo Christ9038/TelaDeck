@@ -135,3 +135,53 @@ func TestValidateNewTelaFlags(t *testing.T) {
 		t.Errorf("args = %q", got)
 	}
 }
+
+func TestSpectralAndQuantizeOptions(t *testing.T) {
+	for _, v := range []string{"on", "on:0.01", "on:0.02:0.5", "fixed:30x52@0,46x80@2", "fixed:0.65@0,1.0@2"} {
+		if err := Validate("render", Params{"prompt": {"x"}, "spectral": {v}, "sampler": {"euler"}}); err != nil {
+			t.Errorf("spectral %s: %v", v, err)
+		}
+	}
+	if err := Validate("render", Params{"prompt": {"x"}, "spectral": {"off"}, "window-frames": {"90"}}); err != nil {
+		t.Errorf("spectral off with windows: %v", err)
+	}
+	bad := map[string]Params{
+		"unknown form":       {"prompt": {"x"}, "spectral": {"maybe"}},
+		"bad schedule":       {"prompt": {"x"}, "spectral": {"fixed:abc"}},
+		"other sampler":      {"prompt": {"x"}, "spectral": {"on"}, "sampler": {"er_sde"}},
+		"with windows":       {"prompt": {"x"}, "spectral": {"on"}, "window-frames": {"90"}},
+		"with extend":        {"prompt": {"x"}, "spectral": {"on"}, "extend": {"/a.mp4"}},
+		"with slg":           {"prompt": {"x"}, "spectral": {"on"}, "slg": {"7"}},
+		"with guidance":      {"prompt": {"x"}, "spectral": {"on"}, "guidance": {"apg"}},
+		"with a low denoise": {"prompt": {"x"}, "spectral": {"on"}, "canvas": {"/a.png"}, "denoise": {"0.5"}},
+	}
+	for name, p := range bad {
+		if Validate("render", p) == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	q := Params{"in": {"/m.safetensors"}, "output": {"out"}, "av-lambda": {"0.3"}, "keep-int8-blocks": {"0,1,48,49"}}
+	if err := Validate("quantize", q); err != nil {
+		t.Errorf("quantize: %v", err)
+	}
+	for _, p := range []Params{
+		{"in": {"/m"}, "output": {"o"}, "keep-int8-blocks": {"1;2"}},
+		{"in": {"/m"}, "output": {"o"}, "av-lambda": {"-1"}},
+	} {
+		if Validate("quantize", p) == nil {
+			t.Errorf("accepted %v", p)
+		}
+	}
+	for _, part := range [][2]string{{"vae-video-dec", "fp16"}, {"text", "w4a16"}, {"text", "bf16"}} {
+		if err := Validate("render", Params{"prompt": {"x"}, "quant": {part[0] + "=" + part[1]}}); err != nil {
+			t.Errorf("quant %v: %v", part, err)
+		}
+		found := false
+		for _, o := range S.QuantParts[part[0]] {
+			found = found || o == part[1]
+		}
+		if !found {
+			t.Errorf("quantParts lacks %v", part)
+		}
+	}
+}

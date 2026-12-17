@@ -26,11 +26,12 @@ type Field struct {
 }
 
 type Schema struct {
-	Render   []Field `json:"render"`
-	Refmod   []Field `json:"refmod"`
-	Quantize []Field `json:"quantize"`
-	Enhance  []Field `json:"enhance"`
-	Env      []struct {
+	QuantParts map[string][]string `json:"quantParts"`
+	Render     []Field             `json:"render"`
+	Refmod     []Field             `json:"refmod"`
+	Quantize   []Field             `json:"quantize"`
+	Enhance    []Field             `json:"enhance"`
+	Env        []struct {
 		K string `json:"k"`
 	} `json:"env"`
 }
@@ -174,6 +175,9 @@ func Validate(cmd string, p Params) error {
 		if p.Get("in") == "" || p.Get("output") == "" {
 			return Errf("source checkpoint and output name are required", "需要源模型和输出文件名")
 		}
+		if v := p.Get("keep-int8-blocks"); v != "" && !intRanges.MatchString(v) {
+			return Errf("blocks look like 0,1,48,49 or 1,31-37", "块序号的格式如 0,1,48,49 或 1,31-37")
+		}
 	case "render":
 		return validateRender(p)
 	case "enhance":
@@ -238,6 +242,11 @@ func validateRender(p Params) error {
 		return Errf("FaceFix cannot be combined with Remake, first/last frame or pins",
 			"修脸不能与 Remake、首尾帧或固定关键帧同时使用")
 	}
+	if has("spectral") {
+		if err := checkSpectral(p); err != nil {
+			return err
+		}
+	}
 	if has("controlnet") && !has("control") {
 		return Errf("ControlNet needs a control image or video", "ControlNet 需要同时指定控制图或视频")
 	}
@@ -294,6 +303,38 @@ var (
 	slgMod    = regexp.MustCompile(`^(scale=\d+(\.\d+)?|range=\d+(\.\d+)?\.\.\d+(\.\d+)?|rescale=\d+(\.\d+)?)$`)
 	audioSpan = regexp.MustCompile(`^\d+(\.\d+)?(ms|s)-\d+(\.\d+)?(ms|s)$`)
 )
+
+var (
+	intRanges    = regexp.MustCompile(`^\d+(-\d+)?(,\d+(-\d+)?)*$`)
+	spectralOn   = regexp.MustCompile(`^(on|1)(:\d*\.?\d+(:\d*\.?\d+)?)?$`)
+	spectralFix  = regexp.MustCompile(`^fixed:(\d+x\d+|\d*\.?\d+)@\d+(,(\d+x\d+|\d*\.?\d+)@\d+)*$`)
+	spectralWith = map[string]bool{"lcm": true, "euler": true, "piflow": true, "res_multistep": true, "dpmpp_2m": true}
+)
+
+// checkSpectral validates --spectral and the combinations tela rejects with it.
+func checkSpectral(p Params) error {
+	v := p.Get("spectral")
+	if !spectralOn.MatchString(v) && !spectralFix.MatchString(v) {
+		return Errf("spectral looks like on, on:0.01:0.5 or fixed:0.65@0,1.0@2", "频谱追踪的格式如 on、on:0.01:0.5 或 fixed:0.65@0,1.0@2")
+	}
+	if s := p.Get("sampler"); s != "" && !spectralWith[s] {
+		return Errf("spectral works with lcm, euler, piflow, res_multistep and dpmpp_2m", "频谱追踪支持 lcm、euler、piflow、res_multistep 和 dpmpp_2m 采样器")
+	}
+	on := func(k string) bool { x := p.Get(k); return x != "" && x != "off" && x != "none" }
+	num := func(k string) float64 { n, _ := strconv.ParseFloat(p.Get(k), 64); return n }
+	for _, k := range []string{"window-frames", "remake", "dub", "extend", "slg", "canvas", "mask", "facefix", "controlnet", "latent-upscaler"} {
+		if (k == "window-frames" && num(k) > 0) || (k != "window-frames" && on(k)) {
+			return Errf("spectral cannot be combined with %s", "频谱追踪不能与 %s 同用", k)
+		}
+	}
+	if g := p.Get("guidance"); g != "" && g != "off" && g != "linear" {
+		return Errf("spectral cannot be combined with guidance stages", "频谱追踪不能与引导阶段同用")
+	}
+	if p.Get("diff-diffusion") == "on" || num("keyframe-until") > 0 || (p.Get("denoise") != "" && num("denoise") < 1) {
+		return Errf("spectral cannot be combined with diff-diffusion, keyframe-until or denoise < 1", "频谱追踪不能与 diff-diffusion、keyframe-until 或 denoise < 1 同用")
+	}
+	return nil
+}
 
 // checkSLG validates "<blocks>[:scale=f][:range=a..b][:rescale=f]" with blocks 0..49.
 func checkSLG(v string) error {

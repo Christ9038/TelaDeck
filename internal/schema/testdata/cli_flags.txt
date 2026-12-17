@@ -2,6 +2,7 @@
 act-scales
 audio
 audio-vae
+av-lambda
 canvas
 capture-hessians
 cfg
@@ -32,6 +33,7 @@ height
 hessians
 image-vae
 in
+keep-int8-blocks
 keyframe-until
 knots
 last-frame
@@ -70,6 +72,7 @@ size
 slg
 spark
 spark-reblock-reuse
+spectral
 spill-dir
 step-cache
 steps

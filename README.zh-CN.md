@@ -35,7 +35,7 @@
 
 ## 快速开始
 
-GPU 机器上需要先装好 [tela](https://github.com/sfumato-ai/tela)，以及 NVIDIA 驱动、`ffmpeg` 和 `ffprobe`。已在 tela 0.5.21 上验证。
+GPU 机器上需要先装好 [tela](https://github.com/sfumato-ai/tela)，以及 NVIDIA 驱动、`ffmpeg` 和 `ffprobe`。已在 tela 0.5.23 上验证。
 
 在开发机上构建（Go 版本见 `go.mod`，Node 20+）：
 

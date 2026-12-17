@@ -1,5 +1,5 @@
 {
-  "telaVersion": "0.5.21",
+  "telaVersion": "0.5.23",
   "groups": {
     "basic": ["Prompt", "提示词"],
     "model": ["Model & precision", "模型与精度"],
@@ -19,8 +19,8 @@
     "attn-dense": ["f16", "fp4", "fp8", "int8"],
     "attn-sparse": ["fp4", "fp8", "int8"],
     "vae-video-enc": ["int8", "fp16"],
-    "vae-video-dec": ["int8", "int8:bf16", "int4"],
-    "text": ["auto", "int8", "int4", "w4a8", "nvfp4", "nvfp4a8"]
+    "vae-video-dec": ["int8", "int8:bf16", "int4", "fp16"],
+    "text": ["auto", "int8", "int4", "w4a8", "w4a16", "nvfp4", "nvfp4a8", "bf16"]
   },
   "render": [
     {"k":"prompt","adv":true,"g":"basic","t":"text","l":["Prompt","正向提示词"],"h":["Use <Picture N>, <Video K>, <Audio N> to refer to references. Split window beats with \" || \".","用 <Picture N>、<Video K>、<Audio N> 指代参考素材。分窗剧情用 \" || \" 分隔。"]},
@@ -71,6 +71,7 @@
     {"k":"slg","g":"sampling","t":"string","l":["Skip-layer guidance","跳层引导"],"h":["DiT blocks 0..49, e.g. 7,8,9 or 7..9, then :scale=3.0 :range=0.01..0.15 :rescale=0. off disables.","DiT 块序号 0..49，如 7,8,9 或 7..9，可加 :scale=3.0 :range=0.01..0.15 :rescale=0。off 关闭。"]},
     {"k":"shift","g":"sampling","t":"string","d":"12/3","l":["Shift (video/audio)","Shift（视频/音频）"]},
     {"k":"knots","g":"sampling","t":"string","l":["Sigma knots","Sigma 节点"],"h":["Comma-separated ladder ending in 0.0.","逗号分隔，以 0.0 结尾。"]},
+    {"k":"spectral","g":"sampling","t":"string","l":["Spectral Tracing","频谱追踪 (Spectral Tracing)"],"h":["Coarse-to-fine latent sizes for latent sides up to 512: on, on:<delta>:<min_scale>, or fixed:30x52@0,46x80@2 / fixed:0.65@0,1.0@2. Works with lcm, euler, piflow, res_multistep and dpmpp_2m. off disables.","由粗到细的潜变量分辨率（潜变量边长不超过 512 时）：on、on:<delta>:<min_scale>，或 fixed:30x52@0,46x80@2 / fixed:0.65@0,1.0@2。支持 lcm、euler、piflow、res_multistep、dpmpp_2m。off 关闭。"]},
 
     {"k":"audio","adv":true,"g":"audio","t":"audio","o":["forced","generate","none"],"accept":"audio,video","l":["Audio","音频模式"],"h":["forced keeps the single input soundtrack; generate makes new sound and treats audio files in the references as voice references; or pick an audio file as the soundtrack. A window such as 0.4s-2.8s locks only that part of the track and regenerates the rest.","forced 保留单一输入音轨；generate 生成新声音，并把参考里的音频文件当声音参考；也可指定音频文件当配音。加上时间窗（如 0.4s-2.8s）只锁定这一段，其余重新生成。"]},
     {"k":"dub","adv":true,"g":"audio","t":"file","accept":"video","l":["Dub a video","视频配音"],"h":["Generates new sound for this video and puts it back losslessly; the picture is not re-rendered. Set the file type to wav, flac or mp3 to get only the audio.","为这段视频生成新声音并无损合回，画面不会重新生成。把文件类型设为 wav、flac 或 mp3 可只输出音频。"]},
@@ -146,6 +147,8 @@
     {"k":"act-scales","g":"advanced","t":"file","l":["Activation scales","激活尺度文件"]},
     {"k":"hessians","g":"advanced","t":"path","l":["Hessian directory","Hessian 目录"],"h":["Enables full-Hessian GPTQ.","启用 Full-Hessian GPTQ。"]},
     {"k":"hadamard","g":"advanced","t":"enum","o":["none","16"],"l":["Hadamard","Hadamard"]},
+    {"k":"av-lambda","g":"advanced","t":"float","min":0,"l":["Audio/video balance","音视频平衡 (av-lambda)"],"h":["Weights audio against video in the Hessian and SmoothQuant steps so audio does not collapse. Default 0.25 for INT4, 0.35 for NVFP4.","在 Hessian 与 SmoothQuant 中平衡音频和视频，避免音频损坏。默认 INT4 为 0.25，NVFP4 为 0.35。"]},
+    {"k":"keep-int8-blocks","g":"advanced","t":"string","l":["Keep blocks in INT8","保留为 INT8 的块"],"h":["Block numbers or ranges kept in INT8 inside an INT4 or NVFP4 checkpoint, e.g. 0,1,48,49 or 1,31-37.","在 INT4 或 NVFP4 检查点里保留为 INT8 的块序号或范围，如 0,1,48,49 或 1,31-37。"]},
     {"k":"models","g":"model","t":"path","l":["Models root","模型根目录"]},
     {"k":"device","g":"model","t":"int","min":0,"d":"0","l":["GPU index","GPU 序号"]}
   ],

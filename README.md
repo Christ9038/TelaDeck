@@ -35,7 +35,7 @@ A bilingual (English / Chinese) web UI and API server for [sfumato-ai/tela](http
 
 ## Quick start
 
-TelaDeck needs [tela](https://github.com/sfumato-ai/tela) on the GPU machine, with the NVIDIA driver, `ffmpeg` and `ffprobe`. Tested with tela 0.5.21.
+TelaDeck needs [tela](https://github.com/sfumato-ai/tela) on the GPU machine, with the NVIDIA driver, `ffmpeg` and `ffprobe`. Tested with tela 0.5.23.
 
 Build on a development machine (Go as required by `go.mod`, Node 20+):
 
