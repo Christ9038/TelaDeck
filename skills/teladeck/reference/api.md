@@ -19,7 +19,7 @@ Every route the server has is listed here with the exact method and path, and a 
 | `DELETE /api/jobs/{id}` | Remove a finished job. `409` while it runs. |
 | `GET /api/events` | Server-sent events for every job change. `?log=<id>` also streams that job's log. |
 
-`render` is every picture or video generation: text, image, first/last frames, references, remake, extend, dub, inpaint, storyboard, batch. `enhance` is upscale and frame interpolation. `refmod` builds a reference module. `quantize` converts a model.
+`render` is every picture or video generation: text, image, first/last frames, references, remake, extend, dub, inpaint, storyboard, batch. `enhance` is upscale, frame interpolation and background removal. `refmod` builds a reference module. `quantize` converts a model.
 
 ## Files
 
@@ -80,7 +80,7 @@ A resident `tela serve` process keeps the model loaded between jobs. TelaDeck us
 | `GET /api/skill` | Whether MiniMax's H3 prompt-writing skill is installed on the server: `{installed, missing, commit, license, source}`. |
 | `POST /api/skill` | With an empty body downloads the three pinned files from GitHub; with a file body imports that copy. |
 | `POST /api/prompt` | Streams server-sent `data:` lines (`{"delta":".."}` pieces, then `{"result":..}`, maybe `{"error":..}`). `teladeck.py prompt` reads it for you. Body: `{"profile","mode":"t2va\|i2va\|fl2va\|l2va\|ref2va\|"" (detect),"idea","seconds","refs":["path[:suffix]"],"refNotes":[".."],"refmods":[],"firstFrame","lastFrame","previous","feedback"}`. Replies `{mode, text, issues, warnings}`. |
-| `GET /api/enhance/status` | What upscale and interpolation need: `{ffmpeg, rife, rifeModels, upscaler, weights:{...}, toolsDir}`. |
+| `GET /api/enhance/status` | What upscale, interpolation and background removal need: `{ffmpeg, rife, rifeModels, upscaler, weights:{...}, matte:{runtime,model}, toolsDir}`. |
 | `GET /api/enhance/probe` | Size, frame rate and frame count of a media file: `?path=<path>` gives `{width,height,rate,fps,frames,image}`. |
 
 ## OpenAI-style routes (`tela serve` compatible)

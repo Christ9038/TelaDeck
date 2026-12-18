@@ -17,7 +17,7 @@ TelaDeck queues jobs for one GPU and runs them through `tela`. **Always go throu
 | A new picture, edit a picture, combine pictures, text in pictures, high resolution stills | `teladeck-image` |
 | Any video: text, image, first and last frame, references, character swap, talking head, continue, dub, long video, storyboard, batch, writing the prompt | `teladeck-video` |
 | Change part of a picture or video: mask, FaceFix, ControlNet, replay a result | `teladeck-edit` |
-| Higher resolution video or picture, more frames per second | `teladeck-enhance` |
+| Higher resolution video or picture, more frames per second, background removed (green screen, transparent video) | `teladeck-enhance` |
 | Models, downloads, reference modules, quantizing, settings, the resident renderer, templates, the prompt assistant, system checks | `teladeck-admin` |
 
 Parameters for every job type are listed in `reference/flags.md` (generated from the server's schema, always complete). Every route is in `reference/api.md`.

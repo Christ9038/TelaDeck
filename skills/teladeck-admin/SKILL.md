@@ -14,20 +14,22 @@ python3 teladeck.py status                      # tela version, queue, installed
 python3 teladeck.py api GET /api/system         # paths, roots (the folders files can be read from), running, queued
 python3 teladeck.py api GET /api/doctor         # tela doctor: GPU, driver, build, presets (?device=1 for another GPU)
 python3 teladeck.py api GET /health             # tela serve style: vram_free_mb, vram_total_mb, jobs_in_progress, version
-python3 teladeck.py api GET /api/enhance/status # ffmpeg, RIFE and upscaler weights
+python3 teladeck.py api GET /api/enhance/status # ffmpeg, RIFE, upscaler and background removal files
 ```
 
 `telaOK: false` means TelaDeck cannot run tela: report it, do not try to fix the machine.
 
 ## Models (`page:models`)
 
-`GET /api/models` gives `installed` (folder, name, path, size) and `catalog` (every model TelaDeck knows how to fetch, with `id`, `file`, `set`, `size`, `state`, progress). Catalog sets: `base` (video VAE, audio VAE, text encoder), `int4`, `int8`, `image`, `pi-h3`, `anyflow2`, `codec`, `viggle` (Remake), `blackwell` (NVFP4, only for RTX 50 cards), `upscale`, `interpolate` (the RIFE program), `omni`, `turbo`, `singularity`, `optional`, `ideogram`. Folders scanned: `diffusion_models`, `text_encoders`, `vae`, `loras`, `loras/dials`, `dials`, `model_patches`, `latent_upscale_models`, `refmods`, and the ComfyUI folders.
+`GET /api/models` gives `installed` (folder, name, path, size) and `catalog` (every model TelaDeck knows how to fetch, with `id`, `file`, `set`, `size`, `state`, progress). Catalog sets: `base` (video VAE, audio VAE, text encoder), `int4`, `int8`, `image`, `pi-h3`, `anyflow2`, `codec`, `viggle` (Remake), `blackwell` (NVFP4, only for RTX 50 cards), `upscale`, `interpolate` (the RIFE program), `omni`, `turbo`, `singularity`, `optional`, `ideogram`, `matte` (background removal). Folders scanned: `diffusion_models`, `text_encoders`, `vae`, `loras`, `loras/dials`, `dials`, `model_patches`, `latent_upscale_models`, `refmods`, and the ComfyUI folders.
 
 ```bash
 python3 teladeck.py api POST /api/models/download '{"id":"<catalog id>","source":"modelscope"}'
 python3 teladeck.py api GET /api/models        # watch state, done and total
 python3 teladeck.py api POST /api/models/download '{"id":"<catalog id>","cancel":true}'
 ```
+
+Background removal is set `matte`: the BiRefNet weights (0.5 GB, both sources) and ONNX Runtime for CUDA 13 (0.25 GB, always from GitHub). The GPU also needs CUDA 13 and cuDNN 9 (CUDA 13 build) installed on the system; TelaDeck does not download those. `TELADECK_ORT` points at another `libonnxruntime.so`.
 
 Downloads are large (10 to 22 GB for checkpoints) and keep the disk and network busy. Ask the user first, name the files and sizes, and check free disk space (`GET /api/system`). `source` is `huggingface` (default) or `modelscope` (usually faster from China, complete for INT8 and Ideogram). Gated models (Ideogram) fail on Hugging Face without an `HF_TOKEN` in the server settings; use `modelscope`. Files are verified against their published sha256. ControlNet, dial and latent-upscaler files are not in the catalog: they have to be copied onto the server by hand.
 
