@@ -48,18 +48,43 @@ Give `up-height` and `fps` in one job: it upscales first and interpolates afterw
 {"input":"/server/uploads/clip.mp4","up-height":"1080","up-model":"relayvsr","fps":"48"}
 ```
 
+Output quality: `crf` (0..51, default 16, lower is bigger and better) and `preset` (encoder speed, `ultrafast` to `veryslow`, default `medium`). `gpu` picks the card. (They also apply to the green-screen MP4.)
+
 ## Remove the background (`matte`)
 
-H3 cannot promise a flat backdrop, so make the clip first and cut the subject out afterwards. `"matte":"on"` works alone or after upscaling and interpolation. `matte-out` is a comma list (default `green,webm`): `green` writes `result_green.mp4` over `matte-bg` (default `#00FF00`), `webm` writes a transparent VP9 `result_transparent.webm`, `prores` a transparent 4444 `result_transparent.mov` (about 1 MB per 768x1344 frame). Audio is kept. A picture gives `result_green.png` and `result_transparent.png`. About 0.2 s per 768x1344 frame on a 4080 SUPER. It needs Linux, an NVIDIA GPU with the CUDA 13 and cuDNN 9 (CUDA 13 build) libraries, and two downloads on the Models page (set `matte`: ONNX Runtime and BiRefNet); `GET /api/enhance/status` reports them under `matte`.
+Cuts the subject out with BiRefNet. Use it when the user wants a green screen, a transparent video, or a different background: a generated backdrop cannot be relied on to stay flat, so generate first and cut out afterwards. Any backdrop can be removed.
+
+```bash
+python3 teladeck.py upload clip.mp4        # prints the server path; skip for a file already on the server
+python3 teladeck.py job --type enhance '{"input":"<server path>","matte":"on"}'
+```
+
+Without Python: `bash teladeck.sh upload clip.mp4`, then `bash teladeck.sh job '{"input":"<server path>","matte":"on"}' enhance` (see the `teladeck` skill).
 
 ```json enhance
 {"input":"/server/uploads/clip.mp4","matte":"on"}
 ```
 
+That writes a green-screen MP4 and a transparent WebM. Choose other outputs with `matte-out`, a comma list:
+
+| `matte-out` | File | Use |
+|---|---|---|
+| `green` | `result_green.mp4` | Flat background in `matte-bg` (default `#00FF00`), plays anywhere. |
+| `webm` | `result_transparent.webm` | Transparent VP9, small, for web pages. |
+| `prores` | `result_transparent.mov` | Transparent ProRes 4444 for editing software. Large: about 1 MB per 768x1344 frame. |
+
+A picture as `input` gives `result_green.png` and `result_transparent.png`. Audio is kept.
+
+It runs after upscaling and interpolation, so one job can do all of them:
+
 ```json enhance
-{"input":"/server/uploads/clip.mp4","up-height":"1440","matte":"on","matte-out":"green,prores","matte-bg":"#00FF00"}
+{"input":"/server/uploads/clip.mp4","up-height":"1920","matte":"on","matte-out":"prores"}
 ```
 
-Output quality: `crf` (0..51, default 16, lower is bigger and better) and `preset` (encoder speed, `ultrafast` to `veryslow`, default `medium`). `gpu` picks the card.
+Time: about 0.2 s per 768x1344 frame on a 4080 SUPER (a 6 s clip takes about 35 s).
+
+**If the job says something is missing:** `GET /api/enhance/status` shows `matte: {runtime, model}`. Both are downloads of set `matte` (see `teladeck-admin`; ask the user first). The server also needs Linux, an NVIDIA GPU, CUDA 13 and cuDNN 9 for CUDA 13, which TelaDeck cannot install.
+
+**Check the result:** edges can keep a thin tint of the old background, and masks are made frame by frame, so fine hair may flicker. The `/v1` routes do not do matting.
 
 Covers (checked by tests): `page:upscale` `page:interpolate`

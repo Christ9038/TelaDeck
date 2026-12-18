@@ -8,7 +8,7 @@ description: Start here for anything on the TelaDeck GPU server (the web UI and 
 TelaDeck queues jobs for one GPU and runs them through `tela`. **Always go through its HTTP API; never run `tela` over ssh**, which would fight the queue for GPU memory.
 
 - Server: `http://127.0.0.1:8080` unless `TELADECK_URL` says otherwise; set it when TelaDeck runs on another machine, and ask the user for the address if you do not have it. There is no login unless the server runs with `--auth` (see `reference/api.md`); the helper sends no token.
-- Helper: `teladeck.py` in this folder. Python 3, standard library only.
+- Helper: `teladeck.py` in this folder. Python 3, standard library only. Without Python, use `teladeck.sh` (bash and curl).
 
 ## Which skill
 
@@ -65,13 +65,19 @@ Common conventions:
 
 ## When Python is not available
 
-```bash
-B=${TELADECK_URL:-http://127.0.0.1:8080}
-curl -s $B/api/system
-curl -s -F file=@photo.png $B/api/files                         # -> [{"path":"/server/path.png",...}]
-curl -s -X POST $B/api/jobs -H 'Content-Type: application/json' -d '{"type":"render","params":{...}}'
-curl -s $B/api/jobs/$ID
-curl -s "$B/api/file?path=/server/path/result.png&download=1" -o result.png
-```
+`teladeck.sh` in this folder does the same work with only bash and curl. Every recipe in these skills runs with it: the `params` JSON is identical.
+
+| With Python | Without |
+|---|---|
+| `teladeck.py status` | `teladeck.sh status` (the server's full answer, without the checkpoint list; that is `teladeck.sh api GET /api/models`) |
+| `teladeck.py upload a.png b.mp4` | `teladeck.sh upload a.png b.mp4` |
+| `teladeck.py job '<json>' --type enhance --out DIR` | `teladeck.sh job '<json>' enhance DIR` (type defaults to `render`) |
+| `teladeck.py wait ID --out DIR` | `teladeck.sh wait ID DIR` |
+| `teladeck.py jobs`, `log ID`, `cancel ID` | the same names; `jobs` and `log` print the raw reply |
+| `teladeck.py api METHOD PATH [BODY]` | the same |
+| `teladeck.py prompt "idea"` | `teladeck.sh api POST /api/prompt '{"idea":"...","seconds":6}'`; take `result.text` from the last `data:` line |
+| `teladeck.py image "prompt" --ref a.png` | upload the references, then `teladeck.sh job` with `{"checkpoint":"ideogram_4.6_int8_convrot.safetensors","steps":"12","format":"png","seed":"-1","prompt":"...","ref":[...]}`. With no reference add `"size":"1024x1024"`; with two or three add `"size"` and `"snapback":"off"` |
+
+Exit code and output match the helper: progress on stderr, local result paths on stdout, `error:` and a non-zero exit on failure. Where bash is missing too (plain Windows), call the routes in `reference/api.md` with any HTTP client.
 
 Covers (checked by tests): `page:simple` `page:generate` `page:api` `page:jobs`
