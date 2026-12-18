@@ -12,7 +12,7 @@
   teladeck.py api METHOD PATH [JSON_BODY]
   teladeck.py prompt "idea" [--seconds N] [--mode t2va|i2va|fl2va|l2va|ref2va] [--ref FILE]... [--first FILE] [--last FILE]
 
-The server is read from $TELADECK_URL (default http://192.168.0.200:8080).
+The server is read from $TELADECK_URL (default http://127.0.0.1:8080).
 Every command prints what it did; the last lines are the local result paths.
 """
 import argparse
@@ -27,7 +27,7 @@ import urllib.parse
 import urllib.request
 import uuid
 
-BASE = os.environ.get("TELADECK_URL", "http://192.168.0.200:8080").rstrip("/")
+BASE = os.environ.get("TELADECK_URL", "http://127.0.0.1:8080").rstrip("/")
 IDEOGRAM = {"checkpoint": "ideogram_4.6_int8_convrot.safetensors", "steps": "12", "format": "png"}
 TERMINAL = ("completed", "failed", "canceled")
 

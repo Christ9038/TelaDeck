@@ -7,7 +7,7 @@ description: Start here for anything on the TelaDeck GPU server (the web UI and 
 
 TelaDeck queues jobs for one GPU and runs them through `tela`. **Always go through its HTTP API; never run `tela` over ssh**, which would fight the queue for GPU memory.
 
-- Server: `http://192.168.0.200:8080` (set `TELADECK_URL` to change it). No login, anyone on the network can use it.
+- Server: `http://127.0.0.1:8080` unless `TELADECK_URL` says otherwise; set it when TelaDeck runs on another machine, and ask the user for the address if you do not have it. There is no login unless the server runs with `--auth` (see `reference/api.md`); the helper sends no token.
 - Helper: `teladeck.py` in this folder. Python 3, standard library only.
 
 ## Which skill
@@ -66,7 +66,7 @@ Common conventions:
 ## When Python is not available
 
 ```bash
-B=http://192.168.0.200:8080
+B=${TELADECK_URL:-http://127.0.0.1:8080}
 curl -s $B/api/system
 curl -s -F file=@photo.png $B/api/files                         # -> [{"path":"/server/path.png",...}]
 curl -s -X POST $B/api/jobs -H 'Content-Type: application/json' -d '{"type":"render","params":{...}}'
