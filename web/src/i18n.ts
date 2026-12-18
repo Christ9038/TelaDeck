@@ -163,6 +163,7 @@ export const dict = {
   enhMatte: ['Remove the background', '抠像（去背景）'],
   enhMatteNote: ['Cuts the subject out with BiRefNet, after any upscaling and interpolation.', '用 BiRefNet 抠出主体，在超分和补帧之后进行。'],
   enhMatteGreen: ['Green screen MP4', '绿幕 MP4'], enhMatteWebm: ['Transparent WebM', '透明 WebM'], enhMatteProres: ['Transparent ProRes (large)', '透明 ProRes（体积大）'],
+  enhMatteGreenPng: ['Green screen PNG', '绿底 PNG'], enhMattePng: ['Transparent PNG', '透明 PNG'],
   enhMatteBg: ['Key color', '背景颜色'], enhMatteOnly: ['Background removal only', '只抠像'], enhNoUpscale: ['Keep the size', '不放大'],
   enhNeedOutput: ['Pick at least one matte output.', '请至少选择一种抠像输出。'], enhStageMatte: ['Removing the background', '抠像'],
   enhStageExtract: ['Extracting frames', '拆帧'], enhStageUpscale: ['Upscaling', '放大'], enhStageInterpolate: ['Interpolating', '补帧'],

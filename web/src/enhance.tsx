@@ -279,8 +279,16 @@ export function Enhance({ kind, embedded }: { kind: Tool; embedded?: boolean }) 
   const eta = (h: string, model: string) => (media ? duration(estimate(plan(media, Number(h), 0), model), t) : '')
   const fpsEta = (f: string) => (media && !image ? duration(estimate(plan(media, 0, Number(f)), s.model), t) : '')
   const formats = s.matteOut.split(',').filter(Boolean)
-  const toggleFormat = (id: string, on: boolean) =>
-    set({ matteOut: matteFormats.map((f) => f.id).filter((f) => (f === id ? on : formats.includes(f))).join(',') })
+  const toggleFormat = (id: string, on: boolean) => {
+    // For a picture, either transparent video format stands for the one transparent PNG.
+    const ids = image && id !== 'green' ? ['webm', 'prores'] : [id]
+    const next = new Set(formats)
+    for (const f of on ? ids.slice(0, 1) : ids) if (on) next.add(f); else next.delete(f)
+    set({ matteOut: matteFormats.map((f) => f.id).filter((f) => next.has(f)).join(',') })
+  }
+  const formatChoices: { id: string; key: Key; on: boolean }[] = image
+    ? [{ id: 'green', key: 'enhMatteGreenPng', on: formats.includes('green') }, { id: 'webm', key: 'enhMattePng', on: formats.includes('webm') || formats.includes('prores') }]
+    : matteFormats.map((f) => ({ ...f, on: formats.includes(f.id) }))
   // Matting alone leaves the size or frame rate as it is, a choice offered only with it.
   const setMatte = (matte: boolean) => set({ matte, ...(!matte && (up ? s.height : s.fps) === '0' ? (up ? { height: '1440' } : { fps: '60' }) : {}) })
   const rifeModels = st?.rifeModels.length ? st.rifeModels : [s.rifeModel]
@@ -378,7 +386,7 @@ export function Enhance({ kind, embedded }: { kind: Tool; embedded?: boolean }) 
         </div>
         {s.matte && (
           <div className="row wrap">
-            {matteFormats.map((f) => <label className="check" key={f.id}><input type="checkbox" checked={formats.includes(f.id)} onChange={(e) => toggleFormat(f.id, e.target.checked)} />{t(f.key)}</label>)}
+            {formatChoices.map((f) => <label className="check" key={f.id}><input type="checkbox" checked={f.on} onChange={(e) => toggleFormat(f.id, e.target.checked)} />{t(f.key)}</label>)}
             {formats.includes('green') && (
               <label className="check">{t('enhMatteBg')}<input type="color" value={s.matteBg} onChange={(e) => set({ matteBg: e.target.value.toUpperCase() })} /></label>
             )}
