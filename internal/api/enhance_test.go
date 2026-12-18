@@ -1,8 +1,10 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"image/jpeg"
 	"net/url"
 	"os"
 	"os/exec"
@@ -478,5 +480,27 @@ func TestMatteJob(t *testing.T) {
 		if code := e.json("POST", "/api/jobs", fmt.Sprintf(`{"type":"enhance","params":{"input":%q,%s}}`, e.input, bad), nil); code != 400 {
 			t.Errorf("%s: %d", bad, code)
 		}
+	}
+}
+
+// The thumbnail of a transparent matte must not show what was cut away.
+func TestThumbOfTransparentMatte(t *testing.T) {
+	e := setupEnhance(t)
+	clip := filepath.Join(e.srv.Cfg.Uploads(), "result_transparent.webm")
+	// Red everywhere, fully transparent.
+	if out, err := exec.Command("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red:size=64x48:rate=24,format=rgba,colorchannelmixer=aa=0",
+		"-t", "1", "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", clip).CombinedOutput(); err != nil {
+		t.Skipf("no VP9 encoder: %v %s", err, out)
+	}
+	code, data := e.do("GET", "/api/thumb?path="+url.QueryEscape(clip), "", nil)
+	if code != 200 {
+		t.Fatalf("thumb: %d %s", code, data)
+	}
+	img, err := jpeg.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, g, b, _ := img.At(10, 10).RGBA(); r>>8 > 220 || g>>8 < 180 || b>>8 < 180 {
+		t.Errorf("pixel %d %d %d, want gray", r>>8, g>>8, b>>8)
 	}
 }

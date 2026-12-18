@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, baseName, bytes, errorText, fileURL, kindOf, setDraft, thumbURL, useApi, useApp, type Job, type ModelFile } from './lib'
 import { duration, enhanceSummary, openTool, stageText } from './enhance'
-import { estimateRender, jobKind, jobTitle, readStars, shortTime, writeStars } from './jobinfo'
+import { estimateRender, isTransparent, jobKind, jobTitle, readStars, shortTime, shownOutputs, writeStars } from './jobinfo'
 import type { Key } from './i18n'
 
 const Status = ({ status }: { status: string }) => {
@@ -26,7 +26,7 @@ type Filter = 'all' | 'video' | 'image' | 'enhance' | 'stars'
 
 /** A picture of a result: images as they are, videos by their first frame. */
 function Thumb({ job }: { job: Job }) {
-  const out = job.outputs[0]
+  const out = shownOutputs(job)[0]
   if (!out) return <span className="icon">{job.status === 'failed' ? '⚠️' : job.status === 'canceled' ? '✕' : '⏳'}</span>
   const kind = kindOf(out)
   if (kind === 'image') return <img src={fileURL(out)} loading="lazy" alt="" />
@@ -160,7 +160,7 @@ function Recipe({ job }: { job: Job }) {
 function Compare({ job }: { job: Job }) {
   const { t } = useApp()
   const input = job.request.params.input?.[0]
-  const out = job.outputs[0]
+  const out = shownOutputs(job)[0]
   const video = useRef<HTMLVideoElement>(null)
   const resume = useRef({ time: 0, playing: false })
   const [pos, setPos] = useState(50)
@@ -288,9 +288,9 @@ export function JobDetail() {
         <div className="card">
           <strong>{t('outputs')}</strong>
           <div className="outputs">
-            {job.outputs.map((o) => (
+            {shownOutputs(job).map((o) => (
               <figure key={o}><Media path={o} /><figcaption>{baseName(o)} · <a href={fileURL(o, true)}>{t('download')}</a>
-                {job.status === 'completed' && ['image', 'video'].includes(kindOf(o)) && (
+                {job.status === 'completed' && !isTransparent(o) && ['image', 'video'].includes(kindOf(o)) && (
                   <span className="row wrap">
                     <button type="button" onClick={() => openTool('upscale', o, level, navigate)}>{t('upscale')}</button>
                     {kindOf(o) === 'video' && <button type="button" onClick={() => openTool('interpolate', o, level, navigate)}>{t('interpolate')}</button>}

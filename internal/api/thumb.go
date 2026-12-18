@@ -50,8 +50,16 @@ func (s *Server) thumb(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		tmp := cached + ".tmp.jpg"
 		defer os.Remove(tmp)
-		out, err := exec.CommandContext(ctx, ffmpeg, "-v", "error", "-y", "-ss", "0.1", "-i", path,
-			"-frames:v", "1", "-vf", "scale=-2:240", "-q:v", "4", tmp).CombinedOutput()
+		args := []string{"-v", "error", "-y", "-ss", "0.1"}
+		filter := "scale=-2:240"
+		// A thumbnail is a JPEG: put a transparent matte on gray, or what was cut
+		// away comes back. Only libvpx's own decoder returns VP9 alpha.
+		if filepath.Base(path) == "result_transparent.webm" {
+			args = append(args, "-c:v", "libvpx-vp9")
+			filter += ",format=rgba,split[a][b];[a]drawbox=c=0xcccccc:t=fill:replace=1[bg];[bg][b]overlay=format=rgb"
+		}
+		args = append(args, "-i", path, "-frames:v", "1", "-vf", filter, "-q:v", "4", tmp)
+		out, err := exec.CommandContext(ctx, ffmpeg, args...).CombinedOutput()
 		if err != nil {
 			fail(w, 500, schema.Errf("could not read a frame: %s", "无法读取画面：%s", string(out)))
 			return

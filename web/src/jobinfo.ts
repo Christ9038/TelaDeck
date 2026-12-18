@@ -27,6 +27,19 @@ export function jobTitle(j: Job) {
 }
 
 /** video, image or enhance: what the gallery filters on. */
+/** A matting result with alpha. Upscaling or interpolating one would drop its transparency. */
+export const isTransparent = (path: string) => /\/result_transparent\.\w+$/.test(path)
+
+/**
+ * A job's outputs with the one to show first. A matting job may also leave the clip it cut from
+ * (result.*), which looks as if nothing happened; .mov comes last, as browsers cannot play it.
+ */
+export function shownOutputs(j: Job) {
+  if (j.request.params.matte?.[0] !== 'on') return j.outputs
+  const rank = (p: string) => (/result_transparent\.(png|webm)$/.test(p) ? 0 : /result_green\./.test(p) ? 1 : p.endsWith('.mov') ? 3 : 2)
+  return [...j.outputs].sort((a, b) => rank(a) - rank(b))
+}
+
 export function jobKind(j: Job): 'video' | 'image' | 'enhance' | 'other' {
   if (j.request.type === 'enhance') return 'enhance'
   const out = j.outputs[0]
