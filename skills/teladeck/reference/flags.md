@@ -232,6 +232,7 @@ Every key below is a field of `params` in `POST /api/jobs` with the job `type` o
 |---|---|---|
 | `input` | file | Source. A video, or an image for upscaling only. |
 | `fps` | float [0..240], default `0` | Interpolate to fps. Frames per second; 0 keeps the frame rate. |
+| `matte` | onoff, default `off` | Remove the background. Cuts the subject out with BiRefNet, after any upscaling and interpolation. |
 
 ### Size, length & seed
 
@@ -265,6 +266,8 @@ Every key below is a field of `params` in `POST /api/jobs` with the job `type` o
 
 | key | type | meaning |
 |---|---|---|
+| `matte-bg` | string, default `#00FF00` | Key color. The flat color of the green-screen output, as #RRGGBB. |
+| `matte-out` | string, default `green,webm` | Matte outputs. Comma list of green (MP4 over the key color), webm (transparent VP9) and prores (transparent 4444 .mov). A picture gives PNG files. |
 | `crf` | int [0..51], default `16` | Quality (CRF). Lower is better and larger. |
 | `preset` | one of ultrafast \| superfast \| veryfast \| faster \| fast \| medium \| slow \| slower \| veryslow, default `medium` | Encoder speed |
 | `keep-audio` | onoff, default `on` | Keep the original audio |
@@ -303,6 +306,7 @@ Every key below is a field of `params` in `POST /api/jobs` with the job `type` o
 | `H3_HOST_PIN_LIMIT_MB` | Pinned memory ceiling (MiB) |
 | `H3_CODEC_FFMPEG` | FFmpeg for CodecOPSD |
 | `TELADECK_RIFE` | rife-ncnn-vulkan program (interpolation) |
+| `TELADECK_ORT` | libonnxruntime.so (background removal) |
 | `TELADECK_UPSCALERS` | Upscaler weights folder |
 | `H3_DATA` | Auxiliary tools root |
 | `TMPDIR` | Temp directory |

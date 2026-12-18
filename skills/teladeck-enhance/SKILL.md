@@ -1,9 +1,9 @@
 ---
 name: teladeck-enhance
-description: Upscale and interpolate on the TelaDeck server. Raise the resolution of a video or picture (RelayVSR fast, SeedVR2 7B, 7B Sharp, 3B) up to 4x, and add frames with RIFE (24 to 48, 60 or 120 fps), alone or together. Use after generating, or on any clip the user already has.
+description: Upscale, interpolate and remove backgrounds on the TelaDeck server. Raise the resolution of a video or picture (RelayVSR fast, SeedVR2 7B, 7B Sharp, 3B) up to 4x, and add frames with RIFE (24 to 48, 60 or 120 fps), alone or together. Cut a subject out to a green screen or a transparent video (matting, keying, alpha) with BiRefNet. Use after generating, or on any clip the user already has.
 ---
 
-# Upscale and interpolate
+# Upscale, interpolate and remove the background
 
 Hub rules and the helper are in the `teladeck` skill. These are `enhance` jobs: `python3 teladeck.py job --type enhance '<json>'`. A video goes in (upload it first), a video comes out. Audio is kept (`keep-audio`). Check what the server can do with `GET /api/enhance/status` (ffmpeg, RIFE and the model weights present) and a source's size and frame rate with `GET /api/enhance/probe?path=<path>`.
 
@@ -46,6 +46,18 @@ Give `up-height` and `fps` in one job: it upscales first and interpolates afterw
 
 ```json enhance
 {"input":"/server/uploads/clip.mp4","up-height":"1080","up-model":"relayvsr","fps":"48"}
+```
+
+## Remove the background (`matte`)
+
+H3 cannot promise a flat backdrop, so make the clip first and cut the subject out afterwards. `"matte":"on"` works alone or after upscaling and interpolation. `matte-out` is a comma list (default `green,webm`): `green` writes `result_green.mp4` over `matte-bg` (default `#00FF00`), `webm` writes a transparent VP9 `result_transparent.webm`, `prores` a transparent 4444 `result_transparent.mov` (about 1 MB per 768x1344 frame). Audio is kept. A picture gives `result_green.png` and `result_transparent.png`. About 0.2 s per 768x1344 frame on a 4080 SUPER. It needs Linux, an NVIDIA GPU with the CUDA 13 and cuDNN 9 (CUDA 13 build) libraries, and two downloads on the Models page (set `matte`: ONNX Runtime and BiRefNet); `GET /api/enhance/status` reports them under `matte`.
+
+```json enhance
+{"input":"/server/uploads/clip.mp4","matte":"on"}
+```
+
+```json enhance
+{"input":"/server/uploads/clip.mp4","up-height":"1440","matte":"on","matte-out":"green,prores","matte-bg":"#00FF00"}
 ```
 
 Output quality: `crf` (0..51, default 16, lower is bigger and better) and `preset` (encoder speed, `ultrafast` to `veryslow`, default `medium`). `gpu` picks the card.

@@ -186,6 +186,11 @@ func Validate(cmd string, p Params) error {
 	return nil
 }
 
+var (
+	hexColor     = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
+	matteOutputs = regexp.MustCompile(`^(green|webm|prores)(,(green|webm|prores))*$`)
+)
+
 var modelDir = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
 // validateEnhance checks the post-processing request: upscaling, interpolation or both.
@@ -200,8 +205,17 @@ func validateEnhance(p Params) error {
 		return Errf("the source must be a video or an image", "来源必须是视频或图片")
 	}
 	up, fps := num("up-height") > 0, num("fps") > 0
-	if !up && !fps {
-		return Errf("choose upscaling, frame interpolation or both", "请至少选择超分辨率或补帧之一")
+	matte := p.Get("matte") == "on"
+	if !up && !fps && !matte {
+		return Errf("choose upscaling, frame interpolation or background removal", "请至少选择超分辨率、补帧或抠像之一")
+	}
+	if matte {
+		if c := p.Get("matte-bg"); c != "" && !hexColor.MatchString(c) {
+			return Errf("the key color looks like #00FF00", "背景颜色格式如 #00FF00")
+		}
+		if v := p.Get("matte-out"); v != "" && !matteOutputs.MatchString(v) {
+			return Errf("matte outputs are green, webm and prores, separated by commas", "抠像输出可选 green、webm、prores，用逗号分隔")
+		}
 	}
 	if up && num("up-height") < 64 {
 		return Errf("the upscale height is too small", "放大高度太小")

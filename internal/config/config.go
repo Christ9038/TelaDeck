@@ -213,6 +213,36 @@ func (c *Config) Rife() string {
 	return c.program("TELADECK_RIFE", []string{"rife/ubuntu/rife-ncnn-vulkan", "rife/rife-ncnn-vulkan"}, "rife-ncnn-vulkan")
 }
 
+// OnnxRuntimeDir is the release the catalog installs: the CUDA 13 build.
+const OnnxRuntimeDir = "onnxruntime-linux-x64-gpu_cuda13-1.32.0"
+
+// OnnxRuntime is the GPU build of ONNX Runtime that background removal loads:
+// the setting, then the copy downloaded on the Models page. "" when neither exists.
+func (c *Config) OnnxRuntime() string {
+	p := c.Getenv("TELADECK_ORT")
+	if p == "" {
+		p = filepath.Join(c.Tools(), "onnxruntime", OnnxRuntimeDir, "lib", "libonnxruntime.so")
+	}
+	if st, err := os.Stat(p); err != nil || st.IsDir() {
+		return ""
+	}
+	return p
+}
+
+// MatteWeights is the BiRefNet file, relative to a models root.
+const MatteWeights = "matte/birefnet/model_fp16.onnx"
+
+// MatteModel finds the background removal weights, or returns "".
+func (c *Config) MatteModel() string {
+	for _, root := range c.ModelRoots() {
+		p := filepath.Join(root, filepath.FromSlash(MatteWeights))
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			return p
+		}
+	}
+	return ""
+}
+
 func (c *Config) FFmpeg() string  { return c.program("", nil, "ffmpeg") }
 func (c *Config) FFprobe() string { return c.program("", nil, "ffprobe") }
 

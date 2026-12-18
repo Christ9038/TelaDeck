@@ -19,6 +19,7 @@ import (
 	"teladeck/internal/api"
 	"teladeck/internal/config"
 	"teladeck/internal/jobs"
+	"teladeck/internal/matte"
 	"teladeck/internal/models"
 	"teladeck/internal/resident"
 	"teladeck/web"
@@ -32,6 +33,10 @@ func (l *list) String() string     { return strings.Join(*l, ",") }
 func (l *list) Set(v string) error { *l = append(*l, v); return nil }
 
 func main() {
+	// The server runs background removal as a copy of itself.
+	if len(os.Args) > 1 && os.Args[1] == matte.Command {
+		os.Exit(matte.Main(os.Args[2:]))
+	}
 	home, _ := os.UserHomeDir()
 	var roots list
 	listen := flag.String("listen", "0.0.0.0:8080", "address to listen on")

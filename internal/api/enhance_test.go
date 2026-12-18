@@ -419,3 +419,64 @@ func TestVideoThumbnail(t *testing.T) {
 		t.Error("a non-video was accepted")
 	}
 }
+
+// The fake matting worker logs its command line and writes the outputs' names.
+const fakeMatte = `#!/bin/bash
+echo "$*" >> "$FAKE_LOG"
+while [ $# -gt 0 ]; do case "$1" in -dir) DIR=$2;; -in) IN=$2;; esac; shift; done
+[ -f "$IN" ] || exit 2
+echo "frame 1/2"
+echo "frame 2/2"
+cp "$IN" "$DIR/result_green.mp4"
+`
+
+func TestMatteJob(t *testing.T) {
+	e := setupEnhance(t)
+	lib := filepath.Join(e.tools, "libonnxruntime.so")
+	os.WriteFile(lib, []byte("x"), 0o644)
+	worker := filepath.Join(e.tools, "matte")
+	os.WriteFile(worker, []byte(fakeMatte), 0o755)
+	t.Setenv("TELADECK_MATTE", worker)
+	params := fmt.Sprintf(`{"input":%q,"matte":"on","matte-bg":"#112233"}`, e.input)
+
+	// Without the runtime and the weights the job says what to fetch.
+	failed := e.job(params, "failed")
+	if !strings.Contains(failed.Error, "ONNX Runtime") || !strings.Contains(failed.Error, "BiRefNet") {
+		t.Errorf("error %q", failed.Error)
+	}
+	t.Setenv("TELADECK_ORT", lib)
+	weights := filepath.Join(os.Getenv("TELA_MODELS"), "matte", "birefnet", "model_fp16.onnx")
+	os.MkdirAll(filepath.Dir(weights), 0o755)
+	os.WriteFile(weights, []byte("x"), 0o644)
+
+	// Matting alone reads the source itself and must leave it where it is.
+	done := e.job(params, "completed")
+	if _, err := os.Stat(e.input); err != nil {
+		t.Fatalf("the source is gone: %v", err)
+	}
+	if len(done.Outputs) != 1 || filepath.Base(done.Outputs[0]) != "result_green.mp4" {
+		t.Errorf("outputs %v", done.Outputs)
+	}
+	log, _ := os.ReadFile(e.log)
+	for _, want := range []string{"__matte", "-in " + e.input, "-bg #112233", "-outputs green,webm", "-width 64 -height 48", "-frames 24", "-audio"} {
+		if !strings.Contains(string(log), want) {
+			t.Errorf("worker arguments lack %q: %s", want, log)
+		}
+	}
+
+	// After interpolating, the masks are made from the new clip.
+	both := e.job(fmt.Sprintf(`{"input":%q,"fps":"48","matte":"on"}`, e.input), "completed")
+	if len(both.Outputs) != 2 || filepath.Base(both.Outputs[0]) != "result.mp4" {
+		t.Errorf("outputs %v", both.Outputs)
+	}
+	log, _ = os.ReadFile(e.log)
+	if !strings.Contains(string(log), "result.mp4 -dir") || !strings.Contains(string(log), "-frames 48") {
+		t.Errorf("matting did not follow interpolation: %s", log)
+	}
+
+	for _, bad := range []string{`"matte":"on","matte-bg":"green"`, `"matte":"on","matte-out":"gif"`} {
+		if code := e.json("POST", "/api/jobs", fmt.Sprintf(`{"type":"enhance","params":{"input":%q,%s}}`, e.input, bad), nil); code != 400 {
+			t.Errorf("%s: %d", bad, code)
+		}
+	}
+}

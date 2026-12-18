@@ -42,6 +42,7 @@ func (s *Server) enhanceStatus(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, 200, map[string]any{
 		"ffmpeg": c.FFmpeg() != "" && c.FFprobe() != "", "upscaler": nativeUpscaler, "rife": rife, "rifeModels": rifeModels,
 		"weights": weights, "toolsDir": c.Tools(),
+		"matte": map[string]bool{"runtime": c.OnnxRuntime() != "", "model": c.MatteModel() != ""},
 	})
 }
 

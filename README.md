@@ -28,6 +28,7 @@ A bilingual (English / Chinese) web UI and API server for [sfumato-ai/tela](http
 - **Ideogram 4.6** pictures with text, single-picture edits that keep the background, and multi-picture fusion (non-commercial license).
 - **Video tools**: continue a clip (`--extend`), dub a video losslessly (`--dub`), ControlNet, composable guidance and skip-layer guidance, dials, and replaying a result with `--from`.
 - **Upscale and interpolate** finished videos (tela's native RelayVSR and SeedVR2, and RIFE), with a before/after view.
+- **Remove the background** (BiRefNet): a green-screen MP4, a transparent WebM or ProRes 4444.
 - **Jobs**: single-GPU queue, queue position and time estimates from your own history, live terminal preview, cancel, gallery with search, filters, stars and bulk delete, completion alerts. Every result records the full parameters (prompt, seed, LoRAs) in the job and inside the file, so any result can be reproduced.
 - **Models**: installed weights, resumable downloads from Hugging Face or ModelScope (checked by SHA-256).
 - **System**: `tela doctor`, tela environment variables.
@@ -126,6 +127,7 @@ Two cards work on a finished video (or an image, for upscaling): **Upscale** (te
 
 - RIFE and the upscaler weights (RelayVSR, SeedVR2) download from the **Models** page (or the card itself). Upscaling needs tela 0.5.19 or later.
 - ffmpeg and ffprobe must be installed. Intermediates are lossless PNGs in the job folder, deleted afterwards; the disk need is shown before you start.
+- **Remove the background** is a checkbox on either card. It runs last, with BiRefNet on ONNX Runtime, and needs no Python: download both from the **Models** page (set `matte`). The GPU needs the CUDA 13 and cuDNN 9 (CUDA 13 build) libraries installed. `TELADECK_ORT` points at another `libonnxruntime.so`.
 - Measured on an RTX 4080 SUPER (7B, window 1): about 2.5 s per frame to 1080p, 4.7 s to 1440p, 21 s to 4K; interpolation to 60 fps takes seconds. A 5 s 768p clip to 1440p at 60 fps took under five minutes.
 
 ## Prompt assistant

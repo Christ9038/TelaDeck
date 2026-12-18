@@ -11,16 +11,18 @@ export type Tool = 'upscale' | 'interpolate'
 export const tools: { id: Tool; icon: string }[] = [{ id: 'upscale', icon: '🔍' }, { id: 'interpolate', icon: '🎞️' }]
 
 type Media = { width: number; height: number; fps: number; frames: number; image: boolean; audio?: string }
-type Status = { ffmpeg: boolean; upscaler: boolean; rife: string; rifeModels: string[]; weights: Record<string, boolean>; toolsDir: string }
+type Status = { ffmpeg: boolean; upscaler: boolean; rife: string; rifeModels: string[]; weights: Record<string, boolean>; toolsDir: string; matte: { runtime: boolean; model: boolean } }
 type CatalogItem = { id: string; file: string; ms?: string; url?: string; size: number; state: string; done: number; total: number; error?: string }
 
 type State = {
   input: string; height: string; model: string; detail: string; colorFix: string; batch: string; overlap: string; tile: string; seed: string; vram: string
   fps: string; rifeModel: string; uhd: boolean; tta: boolean; crf: string; preset: string; keepAudio: boolean; gpu: string
+  matte: boolean; matteBg: string; matteOut: string
 }
 const base: State = {
   input: '', height: '0', model: 'relayvsr', detail: '1', colorFix: 'lab', batch: '0', overlap: '0', tile: 'auto', seed: '42', vram: 'auto',
   fps: '0', rifeModel: 'rife-v4.26', uhd: false, tta: false, crf: '16', preset: 'medium', keepAudio: true, gpu: '0',
+  matte: false, matteBg: '#00FF00', matteOut: 'green,webm',
 }
 const initial: Record<Tool, State> = { upscale: { ...base, height: '1440' }, interpolate: { ...base, fps: '60' } }
 
@@ -54,6 +56,11 @@ const upscalerFiles: Record<string, string[]> = {
   '7b-sharp': ['seedvr2_7b_sharp_int8_convrot.safetensors', seedvr2VAE],
   '3b': ['seedvr2_3b_int8_convrot.safetensors', seedvr2VAE],
 }
+
+/** The catalog files background removal needs. */
+const matteWeights = 'model_fp16.onnx'
+const matteRuntime = 'onnxruntime-linux-x64-gpu_cuda13-1.32.0.tgz'
+const matteFormats: { id: string; key: Key }[] = [{ id: 'green', key: 'enhMatteGreen' }, { id: 'webm', key: 'enhMatteWebm' }, { id: 'prores', key: 'enhMatteProres' }]
 
 const even = (n: number) => Math.max(Math.round(n / 2) * 2, 2)
 
@@ -92,16 +99,17 @@ export function plan(m: Media, height: number, fps: number) {
  * is about 1.6x slower, and each run loads its weights first. RIFE is about 0.07 µs.
  * Not measured on this machine yet.
  */
-export function estimate(p: ReturnType<typeof plan>, model: string) {
+export function estimate(p: ReturnType<typeof plan>, model: string, matte = false) {
   const relay = model === 'relayvsr'
   let s = 8
   for (const [w, h] of p.steps) s += p.frames * w * h * (relay ? 1.8e-8 : 3.7e-7) + (relay ? 12 : 25)
   if (p.framesOut !== p.frames) s += p.framesOut * p.outW * p.outH * 7e-8 + 3
+  if (matte) s += p.framesOut * p.outW * p.outH * 2.5e-7 + 5 // measured on a 4080 SUPER: 0.21 s per 768x1344 frame
   return s + p.framesOut * 0.02
 }
 
 /** The most disk the job holds at once, as the server counts it. */
-function diskBytes(m: Media, p: ReturnType<typeof plan>) {
+function diskBytes(m: Media, p: ReturnType<typeof plan>, matteOut: string) {
   const clip = (w: number, h: number, n: number) => n * w * h * 0.05
   const png = (w: number, h: number, n: number) => n * w * h * 3 * 0.7
   let peak = 0
@@ -111,7 +119,8 @@ function diskBytes(m: Media, p: ReturnType<typeof plan>) {
     ;[w, h] = [pw, ph]
   }
   if (p.framesOut !== p.frames) peak = Math.max(peak, png(w, h, p.frames + p.framesOut))
-  return peak + clip(p.outW, p.outH, p.framesOut) + 512 * 2 ** 20
+  const matte = matteOut ? p.framesOut * p.outW * p.outH * (matteOut.includes('prores') ? 2 : 0.15) : 0
+  return peak + matte + clip(p.outW, p.outH, p.framesOut) + 512 * 2 ** 20
 }
 
 export function duration(seconds: number, t: (k: Key) => string) {
@@ -125,6 +134,7 @@ export function enhanceSummary(params: Record<string, string[]>) {
   const parts: string[] = []
   if (+(params['up-height']?.[0] ?? 0) > 0) parts.push(`${params['up-height'][0]}p`)
   if (+(params.fps?.[0] ?? 0) > 0) parts.push(`${params.fps[0]} fps`)
+  if (params.matte?.[0] === 'on') parts.push('matte')
   return `${baseName(params.input?.[0] ?? '')} → ${parts.join(' · ')}`
 }
 
@@ -136,7 +146,7 @@ export function stageText(stage: string, t: (k: Key) => string, lang: string) {
     const word = lang === 'zh' ? `第 ${n}/${of} ${t('enhPass')}` : `${t('enhPass')} ${n}/${of}`
     return [t('enhStageUpscale'), n && of && word].filter(Boolean).join(' · ')
   }
-  const key = ({ extract: 'enhStageExtract', interpolate: 'enhStageInterpolate', encode: 'enhStageEncode' } as Record<string, Key>)[name]
+  const key = ({ extract: 'enhStageExtract', interpolate: 'enhStageInterpolate', encode: 'enhStageEncode', matte: 'enhStageMatte' } as Record<string, Key>)[name]
   return key ? t(key) : stage
 }
 
@@ -228,8 +238,8 @@ export function Enhance({ kind, embedded }: { kind: Tool; embedded?: boolean }) 
   const fps = Number(s.fps) || 0
   const image = kindOf(s.input) === 'image'
   const p = media ? plan(media, height, image ? 0 : fps) : undefined
-  const seconds = p ? estimate(p, s.model) : 0
-  const disk = media && p ? diskBytes(media, p) : 0
+  const seconds = p ? estimate(p, s.model, s.matte) : 0
+  const disk = media && p ? diskBytes(media, p, s.matte ? s.matteOut : '') : 0
 
   const st = status.data
   // What the server says is not in place yet, by catalog file name.
@@ -237,6 +247,8 @@ export function Enhance({ kind, embedded }: { kind: Tool; embedded?: boolean }) 
   if (st) {
     if (height > 0) for (const f of upscalerFiles[s.model] ?? []) if (!st.weights[f]) missingNames.push(f)
     if (fps > 0 && !image && !st.rife) missingNames.push('ubuntu.zip')
+    if (s.matte && !st.matte.model) missingNames.push(matteWeights)
+    if (s.matte && !st.matte.runtime) missingNames.push(matteRuntime)
   }
   const missingFiles = missingNames.length > 0
   const missingProgram = st && ((height > 0 && !st.upscaler) || !st.ffmpeg)
@@ -246,7 +258,7 @@ export function Enhance({ kind, embedded }: { kind: Tool; embedded?: boolean }) 
     if (st?.rifeModels.length && !st.rifeModels.includes(s.rifeModel)) set({ rifeModel: st.rifeModels.includes('rife-v4.26') ? 'rife-v4.26' : st.rifeModels[0] })
   }, [available])
 
-  const need = !s.input ? t('enhNeedInput') : up && !height ? t('enhNeedTarget') : !up && !fps ? t('enhNeedTarget')
+  const need = !s.input ? t('enhNeedInput') : !s.matte && (up ? !height : !fps) ? t('enhNeedTarget') : s.matte && !s.matteOut ? t('enhNeedOutput')
     : error ? error : !media ? t('enhReading') : p?.problem ? t(p.problem) : missingProgram ? t('enhNeedEnhance') : missingFiles ? t('needModels') : ''
 
   const submit = async () => {
@@ -255,6 +267,7 @@ export function Enhance({ kind, embedded }: { kind: Tool; embedded?: boolean }) 
     const params: Record<string, string | boolean> = { input: s.input, crf: s.crf, preset: s.preset, 'keep-audio': s.keepAudio, gpu: s.gpu }
     if (height > 0) Object.assign(params, { 'up-height': String(height), 'up-model': s.model, 'up-detail': s.detail, 'up-color-fix': s.colorFix, 'up-batch': s.batch, 'up-overlap': s.overlap, 'up-tile': s.tile, 'up-seed': s.seed, 'up-vram': s.vram })
     if (fps > 0 && !image) Object.assign(params, { fps: s.fps, 'rife-model': s.rifeModel, 'rife-uhd': s.uhd, 'rife-tta': s.tta })
+    if (s.matte) Object.assign(params, { matte: true, 'matte-bg': s.matteBg, 'matte-out': s.matteOut })
     try {
       await submitJob(params)
     } catch (e) {
@@ -265,6 +278,11 @@ export function Enhance({ kind, embedded }: { kind: Tool; embedded?: boolean }) 
 
   const eta = (h: string, model: string) => (media ? duration(estimate(plan(media, Number(h), 0), model), t) : '')
   const fpsEta = (f: string) => (media && !image ? duration(estimate(plan(media, 0, Number(f)), s.model), t) : '')
+  const formats = s.matteOut.split(',').filter(Boolean)
+  const toggleFormat = (id: string, on: boolean) =>
+    set({ matteOut: matteFormats.map((f) => f.id).filter((f) => (f === id ? on : formats.includes(f))).join(',') })
+  // Matting alone leaves the size or frame rate as it is, a choice offered only with it.
+  const setMatte = (matte: boolean) => set({ matte, ...(!matte && (up ? s.height : s.fps) === '0' ? (up ? { height: '1440' } : { fps: '60' }) : {}) })
   const rifeModels = st?.rifeModels.length ? st.rifeModels : [s.rifeModel]
   const interp = fps > 0 && !image
   const advanced = level !== 'basic'
@@ -287,9 +305,9 @@ export function Enhance({ kind, embedded }: { kind: Tool; embedded?: boolean }) 
 
         {up && (advanced ? (
           <>
-            <Chips label={t('enhTarget')} options={[...heights, 'custom']} value={heights.includes(s.height) ? s.height : 'custom'}
-              onChange={(v) => set({ height: v === 'custom' ? '1200' : v })} name={(v) => (v === 'custom' ? t('custom') : `${v}p`)} />
-            {!heights.includes(s.height) && (
+            <Chips label={t('enhTarget')} options={[...(s.matte ? ['0'] : []), ...heights, 'custom']} value={s.height === '0' || heights.includes(s.height) ? s.height : 'custom'}
+              onChange={(v) => set({ height: v === 'custom' ? '1200' : v })} name={(v) => (v === 'custom' ? t('custom') : v === '0' ? t('enhNoUpscale') : `${v}p`)} />
+            {s.height !== '0' && !heights.includes(s.height) && (
               <div className="row"><span>{t('shortSide')}</span>
                 <input type="number" min="64" max="4096" step="2" style={{ width: 110 }} value={s.height} onChange={(e) => set({ height: e.target.value })} />
                 <small>{t('enhTargetNote')}</small></div>
@@ -300,6 +318,11 @@ export function Enhance({ kind, embedded }: { kind: Tool; embedded?: boolean }) 
           <div className="field">
             <span>{t('enhTarget')}</span>
             <div className="presets">
+              {s.matte && (
+                <button type="button" className={s.height === '0' ? 'preset on' : 'preset'} aria-pressed={s.height === '0'} onClick={() => set({ height: '0' })}>
+                  <strong>{t('enhNoUpscale')}</strong><small>{t('enhMatteOnly')}</small>
+                </button>
+              )}
               {upscalePresets.map((pr) => {
                 const on = s.height === pr.height && s.model === pr.model
                 return (
@@ -321,9 +344,9 @@ export function Enhance({ kind, embedded }: { kind: Tool; embedded?: boolean }) 
 
         {!up && (advanced ? (
           <>
-            <Chips label={t('enhFps')} options={[...fpsChoices, 'custom']} value={fpsChoices.includes(s.fps) ? s.fps : 'custom'}
-              onChange={(v) => set({ fps: v === 'custom' ? '90' : v })} name={(v) => (v === 'custom' ? t('custom') : `${v} fps`)} />
-            {!fpsChoices.includes(s.fps) && (
+            <Chips label={t('enhFps')} options={[...(s.matte ? ['0'] : []), ...fpsChoices, 'custom']} value={s.fps === '0' || fpsChoices.includes(s.fps) ? s.fps : 'custom'}
+              onChange={(v) => set({ fps: v === 'custom' ? '90' : v })} name={(v) => (v === 'custom' ? t('custom') : v === '0' ? t('enhNoInterp') : `${v} fps`)} />
+            {s.fps !== '0' && !fpsChoices.includes(s.fps) && (
               <div className="row"><span>{t('enhFps')}</span>
                 <input type="number" min="1" max="240" step="any" style={{ width: 110 }} value={s.fps} onChange={(e) => set({ fps: e.target.value })} /></div>
             )}
@@ -332,6 +355,11 @@ export function Enhance({ kind, embedded }: { kind: Tool; embedded?: boolean }) 
           <div className="field">
             <span>{t('enhFps')}</span>
             <div className="presets">
+              {s.matte && (
+                <button type="button" className={s.fps === '0' ? 'preset on' : 'preset'} aria-pressed={s.fps === '0'} onClick={() => set({ fps: '0' })}>
+                  <strong>{t('enhNoInterp')}</strong><small>{t('enhMatteOnly')}</small>
+                </button>
+              )}
               {interpolatePresets.map((pr) => {
                 const on = s.fps === pr.fps
                 return (
@@ -343,6 +371,19 @@ export function Enhance({ kind, embedded }: { kind: Tool; embedded?: boolean }) 
             </div>
           </div>
         ))}
+
+        <div className="field">
+          <label className="check"><input type="checkbox" checked={s.matte} onChange={(e) => setMatte(e.target.checked)} />{t('enhMatte')}</label>
+          <small>{t('enhMatteNote')}</small>
+        </div>
+        {s.matte && (
+          <div className="row wrap">
+            {matteFormats.map((f) => <label className="check" key={f.id}><input type="checkbox" checked={formats.includes(f.id)} onChange={(e) => toggleFormat(f.id, e.target.checked)} />{t(f.key)}</label>)}
+            {formats.includes('green') && (
+              <label className="check">{t('enhMatteBg')}<input type="color" value={s.matteBg} onChange={(e) => set({ matteBg: e.target.value.toUpperCase() })} /></label>
+            )}
+          </div>
+        )}
 
         {advanced && interp && (
           <label className="field">{t('enhRife')}

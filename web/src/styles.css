@@ -129,3 +129,8 @@ input[type=range] { width: 100%; }
 details.more { margin-top: 12px; }
 details.more > summary { font-weight: 500; color: var(--fg, inherit); }
 .need { color: var(--muted); font-size: 14px; align-self: center; }
+
+/* A transparent result shows on a checkerboard, so what was cut away is visible. */
+video[src*="result_transparent"], img[src*="result_transparent"] {
+  background: repeating-conic-gradient(#c8c8c8 0 25%, #fff 0 50%) 0 0 / 24px 24px;
+}

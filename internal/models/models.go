@@ -2,7 +2,9 @@
 package models
 
 import (
+	"archive/tar"
 	"archive/zip"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	_ "embed"
@@ -304,20 +306,24 @@ func (s *Store) fetch(ctx context.Context, it Item, url string, isHF bool, p *pr
 	}
 	if it.Unzip {
 		defer os.Remove(part)
-		return install(part, filepath.Dir(dst))
+		return install(part, filepath.Dir(dst), it.File)
 	}
 	return os.Rename(part, dst)
 }
 
 // install unpacks an archive beside its destination and moves the result into
 // place, so a half-unpacked program never looks installed.
-func install(archive, dir string) error {
+func install(archive, dir, name string) error {
 	tmp, err := os.MkdirTemp(dir, ".unpack-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(tmp)
-	if err := unzip(archive, tmp); err != nil {
+	unpack := unzip
+	if strings.HasSuffix(name, ".tgz") || strings.HasSuffix(name, ".tar.gz") {
+		unpack = untar
+	}
+	if err := unpack(archive, tmp); err != nil {
 		return err
 	}
 	entries, err := os.ReadDir(tmp)
@@ -374,6 +380,78 @@ func unzip(archive, dir string) error {
 		}
 	}
 	return nil
+}
+
+// untar extracts a .tar.gz under the same rules as unzip. Links are kept only
+// when they name a file beside themselves, as library version links do.
+func untar(archive, dir string) error {
+	f, err := os.Open(archive)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return err
+	}
+	root, err := filepath.Abs(dir)
+	if err != nil {
+		return err
+	}
+	tr := tar.NewReader(gz)
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		dst := filepath.Join(root, h.Name)
+		if rel, err := filepath.Rel(root, dst); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return fmt.Errorf("the archive contains an unsafe path: %s", h.Name)
+		}
+		if h.Typeflag == tar.TypeDir {
+			if err := os.MkdirAll(dst, 0o755); err != nil {
+				return err
+			}
+			continue
+		}
+		if h.Typeflag != tar.TypeReg && h.Typeflag != tar.TypeSymlink {
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return err
+		}
+		// An earlier entry may have left a link here; never write through one.
+		if err := os.Remove(dst); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		if h.Typeflag == tar.TypeSymlink {
+			if h.Linkname != filepath.Base(h.Linkname) || h.Linkname == ".." || h.Linkname == "." {
+				return fmt.Errorf("the archive contains an unsafe link: %s -> %s", h.Name, h.Linkname)
+			}
+			if err := os.Symlink(h.Linkname, dst); err != nil {
+				return err
+			}
+			continue
+		}
+		mode := os.FileMode(0o644)
+		if h.Mode&0o111 != 0 {
+			mode = 0o755
+		}
+		out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
+		if err != nil {
+			return err
+		}
+		if _, err := io.Copy(out, tr); err != nil {
+			out.Close()
+			return err
+		}
+		if err := out.Close(); err != nil {
+			return err
+		}
+	}
 }
 
 func copyZipFile(f *zip.File, dst string, mode os.FileMode) error {

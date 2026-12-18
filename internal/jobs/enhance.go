@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -46,6 +47,9 @@ type Options struct {
 	Preset    string
 	KeepAudio bool
 	GPU       string
+	Matte     bool     // cut out the subject after everything else
+	MatteBG   string   // #RRGGBB of the green-screen output
+	MatteOut  []string // green, webm, prores
 }
 
 func parseOptions(p schema.Params) Options {
@@ -68,6 +72,7 @@ func parseOptions(p schema.Params) Options {
 		Tile: str("up-tile", "auto"), Seed: str("up-seed", "42"), VRAM: str("up-vram", "auto"),
 		FPS: fps, RifeModel: str("rife-model", "rife-v4.26"), UHD: p.Get("rife-uhd") == "on", TTA: p.Get("rife-tta") == "on",
 		CRF: str("crf", "16"), Preset: str("preset", "medium"), KeepAudio: p.Get("keep-audio") != "off", GPU: str("gpu", "0"),
+		Matte: p.Get("matte") == "on", MatteBG: str("matte-bg", "#00FF00"), MatteOut: strings.Split(str("matte-out", "green,webm"), ","),
 	}
 }
 
@@ -215,6 +220,18 @@ func pngBytes(w, h int) int64 { return int64(float64(w*h*3) * 0.7) }
 // videoBytes is a generous size of an encoded clip.
 func videoBytes(w, h, n int) int64 { return int64(float64(n) * float64(w*h) * 0.05) }
 
+// matteBytes is a generous size of the matting outputs; ProRes 4444 is by far the largest.
+func matteBytes(o Options, pl Plan) int64 {
+	if !o.Matte {
+		return 0
+	}
+	per := 0.15
+	if slices.Contains(o.MatteOut, "prores") {
+		per = 2
+	}
+	return int64(float64(pl.FramesOut) * float64(pl.OutW*pl.OutH) * per)
+}
+
 // diskNeeded is the peak space the job's files occupy: one run's input and
 // output exist together, and interpolation unpacks the clip into frames.
 func diskNeeded(m Media, pl Plan) int64 {
@@ -240,8 +257,9 @@ func costUpscale(family string, frames, w, h int) float64 {
 	}
 	return float64(frames) * float64(w*h) / 1e6 * per
 }
-func costRife(frames, w, h int) float64 { return float64(frames) * float64(w*h) / 1e6 * 0.2 }
-func costIO(frames, w, h int) float64   { return float64(frames) * float64(w*h) / 1e6 * 0.1 }
+func costMatte(frames, w, h int) float64 { return float64(frames) * float64(w*h) / 1e6 * 0.6 }
+func costRife(frames, w, h int) float64  { return float64(frames) * float64(w*h) / 1e6 * 0.2 }
+func costIO(frames, w, h int) float64    { return float64(frames) * float64(w*h) / 1e6 * 0.1 }
 
 // bilingual formats an error that reads in both UI languages.
 func bilingual(en, zh string) error { return fmt.Errorf("%s / %s", en, zh) }

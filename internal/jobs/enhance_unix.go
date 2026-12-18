@@ -3,10 +3,12 @@
 package jobs
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,10 +21,11 @@ import (
 
 	"github.com/creack/pty"
 
+	"teladeck/internal/matte"
 	"teladeck/internal/schema"
 )
 
-type tools struct{ ffmpeg, ffprobe, tela, rife, ckpt, vae, rifeModel string }
+type tools struct{ ffmpeg, ffprobe, tela, rife, ckpt, vae, rifeModel, matte, ort, birefnet string }
 
 var upscalerSupport sync.Map // "path\x00mtime" -> bool
 
@@ -84,6 +87,21 @@ func (m *Manager) resolveTools(o Options) (tools, error) {
 			if st, err := os.Stat(t.rifeModel); err != nil || !st.IsDir() {
 				add("the RIFE model "+o.RifeModel+" is not next to the program", "RIFE 程序旁没有模型目录 "+o.RifeModel)
 			}
+		}
+	}
+	if o.Matte {
+		// The worker is this program; TELADECK_MATTE replaces it, as tests do.
+		if t.matte = m.cfg.Getenv("TELADECK_MATTE"); t.matte == "" {
+			var err error
+			if t.matte, err = os.Executable(); err != nil {
+				add("cannot find the TelaDeck program itself", "找不到 TelaDeck 自身的程序文件")
+			}
+		}
+		if t.ort = m.cfg.OnnxRuntime(); t.ort == "" {
+			add("ONNX Runtime is missing; download it on the Models page or set TELADECK_ORT", "缺少 ONNX Runtime；请在模型页下载，或设置 TELADECK_ORT")
+		}
+		if t.birefnet = m.cfg.MatteModel(); t.birefnet == "" {
+			add("the BiRefNet weights are missing; download them on the Models page", "缺少 BiRefNet 权重，请在模型页下载")
 		}
 	}
 	if len(missing) > 0 {
@@ -180,7 +198,10 @@ func (r *runner) advanceTo(done float64) {
 }
 
 // run executes a tool, killing its process group on cancellation.
-func (r *runner) run(name string, args ...string) error {
+func (r *runner) run(name string, args ...string) error { return r.watch(nil, name, args...) }
+
+// watch is run with the tool's standard output also going to stdout.
+func (r *runner) watch(stdout io.Writer, name string, args ...string) error {
 	r.say("$ %s %s", filepath.Base(name), strings.Join(args, " "))
 	cmd := exec.Command(name, args...)
 	cmd.Dir = r.work
@@ -188,6 +209,9 @@ func (r *runner) run(name string, args ...string) error {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	var out tail
 	cmd.Stdout, cmd.Stderr = &out, &out
+	if stdout != nil {
+		cmd.Stdout = stdout
+	}
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("cannot start %s: %w", filepath.Base(name), err)
 	}
@@ -312,7 +336,7 @@ func (m *Manager) runEnhance(ctx context.Context, job Job, dir string) error {
 	if err != nil {
 		return err
 	}
-	need := diskNeeded(media, plan)
+	need := diskNeeded(media, plan) + matteBytes(o, plan)
 	if free, err := freeBytes(dir); err == nil && free < need {
 		return bilingual(fmt.Sprintf("not enough disk space: about %s needed, %s free", gib(need), gib(free)),
 			fmt.Sprintf("磁盘空间不足：约需 %s，可用 %s", gib(need), gib(free)))
@@ -326,6 +350,15 @@ func (m *Manager) runEnhance(ctx context.Context, job Job, dir string) error {
 	}
 	if plan.FramesOut != plan.FramesIn {
 		r.total += costIO(media.Frames, media.W, media.H) + costRife(plan.FramesOut, plan.OutW, plan.OutH)
+	}
+
+	if o.Matte {
+		r.total += costMatte(plan.FramesOut, plan.OutW, plan.OutH)
+	}
+
+	// Matting alone reads the source itself and leaves it untouched.
+	if len(plan.Passes) == 0 && o.FPS == 0 && o.Matte {
+		return r.matte(input, out, image)
 	}
 
 	// Upscale. Every run takes a whole clip, and tela keeps its frame rate and audio.
@@ -362,14 +395,64 @@ func (m *Manager) runEnhance(ctx context.Context, job Job, dir string) error {
 	}
 
 	result := filepath.Join(out, "result"+ext)
-	if o.FPS > 0 && !image {
-		return r.interpolateClip(cur, input, media, cm, plan, result)
+	switch {
+	case o.FPS > 0 && !image:
+		err = r.interpolateClip(cur, input, media, cm, plan, result)
+	case plan.Fit || (!image && !o.KeepAudio):
+		r.stage("encode")
+		err = r.finish(cur, result, plan, image)
+	default:
+		r.stage("encode")
+		err = os.Rename(cur, result)
 	}
-	r.stage("encode")
-	if plan.Fit || (!image && !o.KeepAudio) {
-		return r.finish(cur, result, plan, image)
+	if err != nil || !o.Matte {
+		return err
 	}
-	return os.Rename(cur, result)
+	// The masks are made from the finished picture, so edges match its resolution.
+	return r.matte(result, out, image)
+}
+
+// matteProgress turns the worker's "frame N/M" lines into job progress.
+type matteProgress struct {
+	r          *runner
+	base, cost float64
+	line       []byte
+}
+
+var frameRe = regexp.MustCompile(`^frame (\d+)/(\d+)$`)
+
+func (p *matteProgress) Write(b []byte) (int, error) {
+	p.line = append(p.line, b...)
+	for {
+		i := bytes.IndexByte(p.line, '\n')
+		if i < 0 {
+			return len(b), nil
+		}
+		if f := frameRe.FindSubmatch(bytes.TrimSpace(p.line[:i])); f != nil {
+			n, _ := strconv.Atoi(string(f[1]))
+			total, _ := strconv.Atoi(string(f[2]))
+			if total > 0 {
+				p.r.advanceTo(p.base + p.cost*float64(min(n, total))/float64(total))
+			}
+		}
+		p.line = p.line[i+1:]
+	}
+}
+
+// matte cuts the subject out of src and writes the outputs asked for into dir.
+func (r *runner) matte(src, dir string, image bool) error {
+	o := r.opts
+	m, err := r.probe(src, image)
+	if err != nil {
+		return err
+	}
+	r.stage("matte")
+	r.say("removing the background: %d frames at %dx%d", m.Frames, m.W, m.H)
+	w := matte.Options{Library: r.tools.ort, Model: r.tools.birefnet, FFmpeg: r.tools.ffmpeg, Input: src, Dir: dir,
+		W: m.W, H: m.H, Rate: m.Rate, Frames: m.Frames, Image: image, Outputs: o.MatteOut, Background: o.MatteBG,
+		Audio: o.KeepAudio && m.AudioCodec != "", CRF: o.CRF, Preset: o.Preset}
+	cost := costMatte(m.Frames, m.W, m.H)
+	return r.watch(&matteProgress{r: r, base: r.done, cost: cost}, r.tools.matte, w.Args()...)
 }
 
 // upscale runs tela over a clip or an image under a pseudo terminal, reading
