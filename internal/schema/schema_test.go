@@ -231,3 +231,38 @@ func TestEncoderAndLiteca(t *testing.T) {
 		}
 	}
 }
+
+func TestStopAndResumeAtAStep(t *testing.T) {
+	ok := []Params{
+		{"prompt": {"x"}, "steps": {"20"}, "stop-after-step": {"8"}},
+		{"prompt": {"x"}, "steps": {"20"}, "resume-step": {"8"}, "canvas": {"/j/out/latent.safetensors"}},
+		{"prompt": {"x"}, "resume-step": {"0"}},
+		{"prompt": {"x"}, "save-request": {"on"}},
+		{"prompt": {"x"}, "save-request": {"off"}, "window-frames": {"90"}},
+	}
+	for _, p := range ok {
+		if err := Validate("render", p); err != nil {
+			t.Errorf("%v: %v", p, err)
+		}
+	}
+	bad := map[string]Params{
+		"stop at the last step":     {"prompt": {"x"}, "steps": {"8"}, "stop-after-step": {"8"}},
+		"stop with windows":         {"prompt": {"x"}, "stop-after-step": {"4"}, "window-frames": {"90"}},
+		"stop with an upscaler":     {"prompt": {"x"}, "stop-after-step": {"4"}, "latent-upscaler": {"up.safetensors:x2"}},
+		"stop with storyboard":      {"prompt": {"x"}, "stop-after-step": {"4"}, "shots": {"[]"}},
+		"resume without a latent":   {"prompt": {"x"}, "resume-step": {"4"}},
+		"resume from a picture":     {"prompt": {"x"}, "resume-step": {"4"}, "canvas": {"/a.png"}},
+		"resume past the end":       {"prompt": {"x"}, "steps": {"8"}, "resume-step": {"8"}, "canvas": {"/l.safetensors"}},
+		"resume with low denoise":   {"prompt": {"x"}, "resume-step": {"4"}, "canvas": {"/l.safetensors"}, "denoise": {"0.5"}},
+		"save request with windows": {"prompt": {"x"}, "save-request": {"on"}, "window-frames": {"90"}},
+	}
+	for name, p := range bad {
+		if Validate("render", p) == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	// save-request is only for Build; tela gets it with a path.
+	if slices.Contains(Args("render", Params{"prompt": {"x"}, "save-request": {"on"}}), "--save-request=on") {
+		t.Error("save-request leaked into the arguments")
+	}
+}

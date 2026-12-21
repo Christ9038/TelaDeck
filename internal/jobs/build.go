@@ -163,6 +163,12 @@ func Build(c *config.Config, r Request, dir string) ([]string, error) {
 	still := format == "png" || format == "jpg" || format == "webp"
 	audioOnly := format == "wav" || format == "flac" || format == "mp3"
 	switch {
+	case p.Get("stop-after-step") != "":
+		// The half-finished latent, and for video a short preview of it to judge by.
+		argv = append(argv, "-o", filepath.Join(out, "latent.safetensors"))
+		if !still && !audioOnly {
+			argv = append(argv, "--stop-preview="+filepath.Join(out, "preview.mp4"))
+		}
 	case p.Get("request") != "":
 		argv = append(argv, "-o", filepath.Join(out, "latent.safetensors"))
 	case (p.Get("name") != "" || len(p["guides"]) > 0) && !audioOnly:
@@ -173,6 +179,9 @@ func Build(c *config.Config, r Request, dir string) ([]string, error) {
 		argv = append(argv, "-o", out+string(filepath.Separator))
 	default:
 		argv = append(argv, "-o", filepath.Join(out, "result."+format))
+	}
+	if p.Get("save-request") == "on" {
+		argv = append(argv, "--save-request="+filepath.Join(out, "request.safetensors"))
 	}
 	return append(argv, "--preview=on"), nil
 }

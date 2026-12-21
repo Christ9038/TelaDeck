@@ -63,8 +63,10 @@ ref-vlm-drop
 refiner-residency
 refmod
 remake
+resume-step
 retention
 sampler
+save-request
 seed
 shift
 shots
@@ -76,6 +78,7 @@ spectral
 spill-dir
 step-cache
 steps
+stop-after-step
 strict-fastpath
 swiglu-quant
 text-encoder

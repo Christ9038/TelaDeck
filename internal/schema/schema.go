@@ -264,6 +264,9 @@ func validateRender(p Params) error {
 	if err := checkEncoder(p); err != nil {
 		return err
 	}
+	if err := checkStepSplit(p); err != nil {
+		return err
+	}
 	if p.Get("step-cache") == "liteca" {
 		if p.Get("steps") != "" && num("steps") < 10 {
 			return Errf("liteca needs 10 or more steps", "liteca 需要 10 步以上")
@@ -383,6 +386,49 @@ var (
 	// Samplers that add noise on the way: tela turns liteca off for them.
 	liteStochastic = map[string]bool{"lcm": true, "euler_ancestral": true, "er_sde": true, "dpmpp_2m_sde": true, "dpmpp_3m_sde": true}
 )
+
+// checkStepSplit validates stopping a render at a step, resuming from that step, and
+// saving the encoded request, with the combinations tela rejects up front.
+func checkStepSplit(p Params) error {
+	num := func(k string) float64 { n, _ := strconv.ParseFloat(p.Get(k), 64); return n }
+	on := func(k string) bool { x := p.Get(k); return x != "" && x != "off" && x != "none" }
+	steps := num("steps")
+	if stop := num("stop-after-step"); stop > 0 {
+		if steps > 0 && stop >= steps {
+			return Errf("stop-after-step must be below the step count", "停止步数必须小于总步数")
+		}
+		for _, k := range []string{"request", "shots", "guides", "latent-upscaler", "resume-step"} {
+			if on(k) && !(k == "resume-step" && num(k) == 0) {
+				return Errf("stopping at a step cannot be combined with %s", "在某一步停止不能与 %s 同用", k)
+			}
+		}
+		if num("window-frames") > 0 {
+			return Errf("stopping at a step cannot be combined with windows", "在某一步停止不能与分窗生成同用")
+		}
+	}
+	if resume := num("resume-step"); resume > 0 {
+		if !strings.HasSuffix(strings.ToLower(p.Get("canvas")), ".safetensors") {
+			return Errf("resuming needs the latent saved by the stopped run as the canvas", "从某一步继续需要把停止那次保存的潜变量设为底图")
+		}
+		if steps > 0 && resume >= steps {
+			return Errf("resume-step must be below the step count", "继续的步数必须小于总步数")
+		}
+		if on("latent-upscaler") || (p.Get("denoise") != "" && num("denoise") < 1) {
+			return Errf("resuming cannot be combined with a latent upscaler or denoise < 1", "继续生成不能与潜变量放大或重绘强度 < 1 同用")
+		}
+	}
+	if on("save-request") {
+		for _, k := range []string{"request", "shots", "guides"} {
+			if on(k) {
+				return Errf("saving the request cannot be combined with %s", "保存请求不能与 %s 同用", k)
+			}
+		}
+		if num("window-frames") > 0 {
+			return Errf("saving the request cannot be combined with windows", "保存请求不能与分窗生成同用")
+		}
+	}
+	return nil
+}
 
 // checkEncoder validates the mp4 encoder preset against the encoder it is for.
 func checkEncoder(p Params) error {

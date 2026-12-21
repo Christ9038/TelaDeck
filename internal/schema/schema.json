@@ -70,6 +70,8 @@
     {"k":"guidance","adv":true,"g":"sampling","t":"string","l":["Guidance","引导方式"],"h":["Comma-separated CFG stages: linear, zero-star[:zero-init], apg[:eta[:thresh[:momentum]]], tcfg, norm=<f>[:pre|:post]. Needs CFG > 1.","逗号分隔的 CFG 阶段：linear、zero-star[:zero-init]、apg[:eta[:thresh[:momentum]]]、tcfg、norm=<f>[:pre|:post]。需要 CFG > 1。"]},
     {"k":"slg","g":"sampling","t":"string","l":["Skip-layer guidance","跳层引导"],"h":["DiT blocks 0..49, e.g. 7,8,9 or 7..9, then :scale=3.0 :range=0.01..0.15 :rescale=0. off disables.","DiT 块序号 0..49，如 7,8,9 或 7..9，可加 :scale=3.0 :range=0.01..0.15 :rescale=0。off 关闭。"]},
     {"k":"shift","g":"sampling","t":"string","d":"12/3","l":["Shift (video/audio)","Shift（视频/音频）"]},
+    {"k":"stop-after-step","adv":true,"g":"sampling","t":"int","min":1,"l":["Stop after step","在第几步停止"],"h":["H3 video or still, single pass. Saves the half-finished latent and a short preview, so you can look before spending the remaining steps; then continue from the job page. Not with windows, a latent upscaler or spectral tracing.","H3 单次生成。保存未完成的潜变量和一段预览，先看效果再决定要不要跑完；之后在任务页继续。不能与分窗生成、潜变量放大或频谱追踪同用。"]},
+    {"k":"resume-step","adv":true,"g":"sampling","t":"int","min":0,"d":"0","l":["Resume from step","从第几步继续"],"h":["Set by the Continue button: needs the stopped run's latent (.safetensors) as the canvas and the same step number, with all other settings unchanged.","由「继续」按钮设置：需要把停止那次保存的潜变量（.safetensors）设为底图，步数相同，其余参数不变。"]},
     {"k":"knots","g":"sampling","t":"string","l":["Sigma knots","Sigma 节点"],"h":["Comma-separated ladder ending in 0.0.","逗号分隔，以 0.0 结尾。"]},
     {"k":"spectral","g":"sampling","t":"string","l":["Spectral Tracing","频谱追踪 (Spectral Tracing)"],"h":["Coarse-to-fine latent sizes for latent sides up to 512: on, on:<delta>:<min_scale> (delta above 0, at most 0.25), or on:30x52@0,46x80@2 / on:0.65@0,1.0@2. speed does the same and also shrinks dense references on the coarse steps. Works with lcm, euler, piflow, res_multistep and dpmpp_2m. off disables. The older fixed:<schedule> is still read.","由粗到细的潜变量分辨率（潜变量边长不超过 512 时）：on、on:<delta>:<min_scale>（delta 大于 0 且不超过 0.25），或 on:30x52@0,46x80@2 / on:0.65@0,1.0@2。speed 同样由粗到细，并在粗步骤里缩小稠密参考图。支持 lcm、euler、piflow、res_multistep、dpmpp_2m。off 关闭。旧写法 fixed:<schedule> 仍可识别。"]},
 
@@ -123,6 +125,7 @@
     {"k":"capture-hessians","g":"advanced","t":"path","l":["Capture Hessians to","采集 Hessian 到目录"]},
     {"k":"offline","g":"advanced","t":"onoff","l":["Offline","离线模式"],"h":["Blocks tela's automatic download of models from Hugging Face or Civitai URLs.","禁止 tela 自动从 Hugging Face 或 Civitai 链接下载模型。"]},
     {"k":"tokenizer","g":"advanced","t":"file","l":["Tokenizer","分词器"]},
+    {"k":"save-request","adv":true,"g":"advanced","t":"onoff","virtual":true,"l":["Save the encoded request","保存编码后的请求"],"h":["Writes request.safetensors beside the result: the prompt and references already encoded. Replay it with the captured request field to skip the text encoder.","在结果旁保存 request.safetensors（已编码的提示词和参考）。用「DiT 请求快照」字段重放，可跳过文本编码器。"]},
     {"k":"request","g":"advanced","t":"file","l":["Captured DiT request","DiT 请求快照"],"h":["Writes a latent .safetensors instead of media.","输出潜变量 .safetensors，而非图像视频。"]},
     {"k":"shots","g":"hidden","t":"shots","l":["Storyboard","分镜"]},
     {"k":"guides","g":"hidden","t":"guides","repeat":true,"l":["Batch guide videos","批量引导视频"]}

@@ -264,6 +264,20 @@ export function JobDetail() {
       alert(errorText(e, lang))
     }
   }
+  // A run stopped at a step leaves its latent; the same settings from that step finish it.
+  const stopStep = job?.request.params['stop-after-step']?.[0]
+  const latent = job?.outputs.find((o) => baseName(o) === 'latent.safetensors')
+  const canContinue = job?.status === 'completed' && job.request.type === 'render' && !!stopStep
+  const resume = async () => {
+    const r = job!.request
+    const { 'stop-after-step': _stop, ...rest } = r.params
+    try {
+      const next = await api<Job>('/api/jobs', 'POST', { type: r.type, params: { ...rest, canvas: [latent!], 'resume-step': [stopStep!] }, extra: r.extra })
+      navigate(`/jobs/${next.id}`)
+    } catch (e) {
+      alert(errorText(e, lang))
+    }
+  }
   const saveTemplate = async () => {
     const name = prompt(t('templateName'), '')?.trim()
     if (!name) return
@@ -290,7 +304,7 @@ export function JobDetail() {
           <div className="outputs">
             {shownOutputs(job).map((o) => (
               <figure key={o}><Media path={o} /><figcaption>{baseName(o)} · <a href={fileURL(o, true)}>{t('download')}</a>
-                {job.status === 'completed' && !isTransparent(o) && ['image', 'video'].includes(kindOf(o)) && (
+                {job.status === 'completed' && !isTransparent(o) && baseName(o) !== 'preview.mp4' && ['image', 'video'].includes(kindOf(o)) && (
                   <span className="row wrap">
                     <button type="button" onClick={() => openTool('upscale', o, level, navigate)}>{t('upscale')}</button>
                     {kindOf(o) === 'video' && <button type="button" onClick={() => openTool('interpolate', o, level, navigate)}>{t('interpolate')}</button>}
@@ -311,11 +325,13 @@ export function JobDetail() {
               {job.started && ` · ${Math.max(0, (job.finished ?? Math.floor(Date.now() / 1000)) - job.started)}s`}
             </span>
             {!done && <button onClick={() => api(`/api/jobs/${id}/cancel`, 'POST')}>{t('cancel')}</button>}
-            {done && job.request.type === 'render' && !job.request.params.guides && <button className="primary" onClick={again}>{t('again')}</button>}
+            {canContinue && latent && <button className="primary" onClick={resume}>{t('continueFrom').replace('{n}', stopStep!)}</button>}
+            {done && job.request.type === 'render' && !job.request.params.guides && <button className={canContinue && latent ? '' : 'primary'} onClick={again}>{t('again')}</button>}
             {done && job.status === 'completed' && !job.request.params.guides && <button onClick={saveTemplate}>{t('saveTemplate')}</button>}
             {done && <button onClick={reuse}>{t(level === 'basic' && job.request.type !== 'enhance' ? 'editAdvanced' : 'reuse')}</button>}
             {job.status !== 'running' && <button onClick={remove}>{t('delete')}</button>}
           </div>
+          {canContinue && <p className="muted">{latent ? t('stoppedAt').replace('{n}', stopStep!).replace('{total}', job.request.params.steps?.[0] ?? '?') : t('noLatent')}</p>}
           {job.status === 'queued' && <p className="muted">{ahead > 0 ? t('ahead').replace('{n}', String(ahead)) : t('nextUp')}</p>}
           {!done && estimate > 0 && <p className="muted">{t('estTotal')}: {duration(estimate, t)} · {t('estNote')}</p>}
           {job.status === 'running' && <progress max="100" value={job.progress} />}

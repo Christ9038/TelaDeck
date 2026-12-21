@@ -73,6 +73,8 @@ Every key below is a field of `params` in `POST /api/jobs` with the job `type` o
 | `guidance` | string | Guidance. Comma-separated CFG stages: linear, zero-star[:zero-init], apg[:eta[:thresh[:momentum]]], tcfg, norm=<f>[:pre\|:post]. Needs CFG > 1. *(advanced)* |
 | `slg` | string | Skip-layer guidance. DiT blocks 0..49, e.g. 7,8,9 or 7..9, then :scale=3.0 :range=0.01..0.15 :rescale=0. off disables. |
 | `shift` | string, default `12/3` | Shift (video/audio) |
+| `stop-after-step` | int [1..] | Stop after step. H3 video or still, single pass. Saves the half-finished latent and a short preview, so you can look before spending the remaining steps; then continue from the job page. Not with windows, a latent upscaler or spectral tracing. *(advanced)* |
+| `resume-step` | int [0..], default `0` | Resume from step. Set by the Continue button: needs the stopped run's latent (.safetensors) as the canvas and the same step number, with all other settings unchanged. *(advanced)* |
 | `knots` | string | Sigma knots. Comma-separated ladder ending in 0.0. |
 | `spectral` | string | Spectral Tracing. Coarse-to-fine latent sizes for latent sides up to 512: on, on:<delta>:<min_scale> (delta above 0, at most 0.25), or on:30x52@0,46x80@2 / on:0.65@0,1.0@2. speed does the same and also shrinks dense references on the coarse steps. Works with lcm, euler, piflow, res_multistep and dpmpp_2m. off disables. The older fixed:<schedule> is still read. |
 
@@ -150,6 +152,7 @@ Every key below is a field of `params` in `POST /api/jobs` with the job `type` o
 | `capture-hessians` | path | Capture Hessians to |
 | `offline` | onoff | Offline. Blocks tela's automatic download of models from Hugging Face or Civitai URLs. |
 | `tokenizer` | file | Tokenizer |
+| `save-request` | onoff | Save the encoded request. Writes request.safetensors beside the result: the prompt and references already encoded. Replay it with the captured request field to skip the text encoder. *(advanced)* |
 | `request` | file | Captured DiT request. Writes a latent .safetensors instead of media. |
 
 ### Built by the page (set directly through the API)

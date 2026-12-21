@@ -38,7 +38,7 @@ func TestEncoderFlagsReachServe(t *testing.T) {
 
 func TestNewFlagsFallBackToTheCLI(t *testing.T) {
 	for _, k := range []string{"extend", "dub", "guidance", "slg", "dial", "controlnet", "control", "metadata", "from",
-		"offline", "spectral", "refiner-residency", "spark-reblock-reuse", "swiglu-quant", "latent-upscaler", "strict-fastpath"} {
+		"offline", "spectral", "refiner-residency", "spark-reblock-reuse", "swiglu-quant", "latent-upscaler", "strict-fastpath", "stop-after-step", "resume-step", "save-request"} {
 		req := jobs.Request{Type: "render", Params: schema.Params{"prompt": {"x"}, k: {"v"}}}
 		if _, ok := translate(req, false, nil); ok {
 			t.Errorf("--%s was accepted by the resident server", k)
