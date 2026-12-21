@@ -487,6 +487,17 @@ const routes = [
   'POST|GET /v1/videos', 'GET|DELETE /v1/videos/{id}', 'GET /v1/videos/{id}/content', 'POST /render',
 ]
 
+/** The value of --name or --name=value among the start arguments: undefined when absent, '' for the bare flag. */
+export const argValue = (args: string[], name: string) => {
+  const hit = args.map((a) => a.trim()).find((a) => a === name || a.startsWith(`${name}=`))
+  return hit === undefined ? undefined : hit.slice(name.length + 1)
+}
+/** The start arguments without --name, plus --name or --name=value when value is not null. */
+export const withArg = (args: string[], name: string, value: string | null) => [
+  ...args.filter((a) => a.trim() !== name && !a.trim().startsWith(`${name}=`)),
+  ...(value === null ? [] : [value === '' ? name : `${name}=${value}`]),
+]
+
 export function Service() {
   const { t, lang } = useApp()
   const { data, reload } = useApi<{ running: boolean; ready: boolean; health?: unknown; log: string }>('/api/resident', 2000)
@@ -523,6 +534,13 @@ export function Service() {
           <>
             <label className="check"><input type="checkbox" checked={settings.resident.enabled} onChange={(e) => setSettings({ ...settings, resident: { ...settings.resident, enabled: e.target.checked } })} />{t('enabled')}</label>
             <label className="field">{t('port')}<input type="number" value={settings.resident.port} onChange={(e) => setSettings({ ...settings, resident: { ...settings.resident, port: +e.target.value } })} /></label>
+            <label className="check"><input type="checkbox" checked={argValue(settings.resident.args ?? [], '--start-free') !== undefined}
+              onChange={(e) => setSettings({ ...settings, resident: { ...settings.resident, args: withArg(settings.resident.args ?? [], '--start-free', e.target.checked ? '' : null) } })} />{t('startFree')}</label>
+            <small className="muted">{t('startFreeHelp')}</small>
+            <label className="field">{t('idleUnload')}<input type="number" min="0" placeholder="0" style={{ width: 140 }}
+              value={argValue(settings.resident.args ?? [], '--idle-unload-seconds') ?? ''}
+              onChange={(e) => setSettings({ ...settings, resident: { ...settings.resident, args: withArg(settings.resident.args ?? [], '--idle-unload-seconds', e.target.value === '' || +e.target.value <= 0 ? null : String(Math.floor(+e.target.value))) } })} /></label>
+            <small className="muted">{t('idleUnloadHelp')}</small>
             <label className="field">{t('startArgs')}<textarea rows={4} placeholder={'--checkpoint=minimax-h3-ref2va-int4.safetensors\n--quant=dit=w4a8'}
               value={(settings.resident.args ?? []).join('\n')} onChange={(e) => setSettings({ ...settings, resident: { ...settings.resident, args: e.target.value.split('\n') } })} /></label>
           </>
