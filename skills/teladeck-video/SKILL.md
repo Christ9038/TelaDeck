@@ -155,6 +155,6 @@ For an expensive H3 render, set `stop-after-step` (1 up to steps minus 1; single
 
 ## Sound and output options
 
-`audio`: `generate`, `none`, `forced` (keep the single input soundtrack), a file, or `file:<start>-<end>`. `format`: `mp4` (default), image types for one frame. `crf`, `pix-fmt` set the encode; `name` is a filename template (`%date:yyyy-MM-dd%`, `%counter%`, `%prompt%`, `%seed%`, ...). `metadata` is `embed` (settings stored in the MP4 comment, default), `sidecar` or `none`. After a render, upscale or interpolate with `teladeck-enhance`.
+`audio`: `generate`, `none`, `forced` (keep the single input soundtrack), a file, or `file:<start>-<end>`. `format`: `mp4` (default), image types for one frame. `crf`, `pix-fmt` set the encode; `video-codec` (`libx264`, `h264_nvenc` to encode on the GPU, `auto`) and `video-preset` (`ultrafast`..`placebo`, or `p1`..`p7` for NVENC) pick the encoder and its speed; `name` is a filename template (`%date:yyyy-MM-dd%`, `%counter%`, `%prompt%`, `%seed%`, ...). `metadata` is `embed` (settings stored in the MP4 comment, default), `sidecar` or `none`. After a render, upscale or interpolate with `teladeck-enhance`.
 
 Covers (checked by tests): `feature:t2v` `feature:i2v` `feature:fl2va` `feature:ref2va` `feature:remake` `feature:avatar` `feature:extend` `feature:dub` `recipe:t2v` `recipe:fl2va` `recipe:ref2va` `recipe:omni` `recipe:remake` `page:storyboard` `page:batch`
