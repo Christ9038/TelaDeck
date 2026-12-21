@@ -87,6 +87,7 @@ func generateFlags(t *testing.T) string {
 		Refmod      []richField          `json:"refmod"`
 		Quantize    []richField          `json:"quantize"`
 		Enhance     []richField          `json:"enhance"`
+		Pull        []richField          `json:"pull"`
 		Env         []struct {
 			K string    `json:"k"`
 			L [2]string `json:"l"`
@@ -165,6 +166,7 @@ func generateFlags(t *testing.T) string {
 	section("Reference modules", "refmod", doc.Refmod)
 	section("Quantize a model", "quantize", doc.Quantize)
 	section("Upscale and interpolate", "enhance", doc.Enhance)
+	section("Download a recipe (tela pull)", "pull", doc.Pull)
 
 	b.WriteString("## `quant` parts\n\n`quant` takes `part=type` entries, for example `dit=int8`.\n\n| part | types |\n|---|---|\n")
 	var parts []string

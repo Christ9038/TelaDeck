@@ -326,8 +326,8 @@ func (m *Manager) execute(parent context.Context, id string) {
 			m.resident.Restart() // serve has no cancel endpoint
 		}
 	} else {
-		if m.resident != nil {
-			m.resident.Release() // free the GPU for this job
+		if m.resident != nil && job.Request.Type != "pull" {
+			m.resident.Release() // free the GPU for this job; a download does not need it
 		}
 		if enhance {
 			err = m.runEnhance(ctx, job, dir)

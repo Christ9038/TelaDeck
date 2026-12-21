@@ -21,6 +21,7 @@ export function promptTitle(prompt: string) {
 export function jobTitle(j: Job) {
   const { type, params } = j.request
   if (type === 'enhance') return enhanceSummary(params)
+  if (type === 'pull') return `tela pull ${params.recipe?.[0] ?? ''}`
   const prompt = params.prompt?.[0]
   if (prompt) return promptTitle(prompt)
   return params.output?.[0] ? baseName(params.output[0]) : j.id
@@ -42,6 +43,7 @@ export function shownOutputs(j: Job) {
 
 export function jobKind(j: Job): 'video' | 'image' | 'enhance' | 'other' {
   if (j.request.type === 'enhance') return 'enhance'
+  if (j.request.type === 'pull') return 'other'
   const out = j.outputs[0]
   return out ? (kindOf(out) === 'video' ? 'video' : kindOf(out) === 'image' ? 'image' : 'other') : j.request.params.format?.[0] === 'png' ? 'image' : 'video'
 }

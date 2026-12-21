@@ -31,6 +31,7 @@ type Schema struct {
 	Refmod     []Field             `json:"refmod"`
 	Quantize   []Field             `json:"quantize"`
 	Enhance    []Field             `json:"enhance"`
+	Pull       []Field             `json:"pull"`
 	Env        []struct {
 		K string `json:"k"`
 	} `json:"env"`
@@ -54,6 +55,8 @@ func Fields(cmd string) []Field {
 		return S.Quantize
 	case "enhance":
 		return S.Enhance
+	case "pull":
+		return S.Pull
 	}
 	return nil
 }
@@ -182,6 +185,26 @@ func Validate(cmd string, p Params) error {
 		return validateRender(p)
 	case "enhance":
 		return validateEnhance(p)
+	case "pull":
+		return validatePull(p)
+	}
+	return nil
+}
+
+var (
+	recipeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+	pullQuant  = regexp.MustCompile(`^[a-z0-9-]+=[A-Za-z0-9_.-]+$`)
+)
+
+// validatePull checks a tela pull request: a recipe, and optionally another weight file per component.
+func validatePull(p Params) error {
+	if !recipeName.MatchString(p.Get("recipe")) {
+		return Errf("choose a recipe", "请选择一个配方")
+	}
+	for _, q := range p["quant"] {
+		if !pullQuant.MatchString(q) {
+			return Errf("a weight choice looks like dit=w4a8", "权重选择的格式如 dit=w4a8")
+		}
 	}
 	return nil
 }

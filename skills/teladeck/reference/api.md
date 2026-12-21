@@ -57,6 +57,7 @@ A resident `tela serve` process keeps the model loaded between jobs. TelaDeck us
 |---|---|
 | `GET /api/models` | `{dir, installed:[{folder,name,path,size}], catalog:[{id,file,set,size,state,done,total,...}]}`. `state` is `missing`, `downloading`, `installed` and so on. |
 | `POST /api/models/download` | `{"id":"<catalog id>","source":"huggingface"\|"modelscope"}`, or `{"id":..,"cancel":true}`. Replies `202`; poll `GET /api/models`. Gated models (Ideogram) fail on Hugging Face without `HF_TOKEN`; use `modelscope`. |
+| `GET /api/models/recipes` | `{supported, recipes:[{name,description,license,licenseUrl,components:[{name,variants:[{format,size,file,default}],auto}]}]}`: what `tela pull` can fetch. `supported` is false (and the list empty) for a tela from before 0.5.25. `auto` maps a GPU class (`ada`, `ampere`, ...) to the format `--gpu auto` picks. |
 | `GET /api/refmods` | Installed reference modules. |
 | `DELETE /api/refmods` | Delete one: `?name=<name>`. |
 

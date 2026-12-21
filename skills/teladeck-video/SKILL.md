@@ -133,6 +133,10 @@ When a video does not fit in VRAM or you want scripted beats, render in overlapp
 {"checkpoint":"minimax_h3_fl2va_pruned_int8_convrot.safetensors","quant":["dit=int8","text=int8"],"lora":["none"],"sampler":"euler","cfg":"1.0","shift":"6/3","size":"576x1024","frames":"141","audio":"generate","window-frames":"90","window-overlap":"22","window-blend":"pin","seed":"-1","prompt":"Handheld selfie in a sunlit room, a woman speaking warmly: <d>[English] Today we finally closed our first deal.</d> || Handheld selfie in the same room, she smiles excitedly: <d>[English] And it is all thanks to this team.</d>"}
 ```
 
+## Stop at a step, look, then continue
+
+For an expensive H3 render, set `stop-after-step` (1 up to steps minus 1; single pass, not with windows, a latent upscaler, spectral tracing, a storyboard or a batch). The job ends early and leaves `latent.safetensors` and, for video, `preview.mp4`. If the preview is good, submit the same params again without `stop-after-step`, plus `"canvas":"<path of latent.safetensors>"` and `"resume-step":"<the same k>"`; tela continues from that step with the original audio state. The job page has a Continue button that does exactly this. The seed is fixed when the job is submitted, so the second run matches the first. `save-request` set to `on` also writes `request.safetensors` beside the result: the encoded prompt and references, which the `request` field replays without running the text encoder again.
+
 ## Storyboard (`page:storyboard`)
 
 `shots` holds a JSON string: an array (or `{"shots":[...]}`) of shots rendered one after another on a warm engine and joined into one video. Per shot: `prompt` (required), `prompt_neg`, `frames` or `seconds`, `seed`, `cfg`, `refmod`, `ref`, `first_frame`, `last_frame` (`"prev"` chains from the previous shot, `"none"` disables), `chain` (default true after shot 1 when the shot has no picture `ref`). The other parameters apply to all shots. `prompt`, `format`, `first-frame` and `last-frame` stay unset at the top level.

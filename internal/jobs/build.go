@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"cmp"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -13,7 +14,7 @@ import (
 
 // Request is what the UI and the compatibility API submit.
 type Request struct {
-	Type   string        `json:"type"` // render | refmod | quantize | enhance
+	Type   string        `json:"type"` // render | refmod | quantize | enhance | pull
 	Params schema.Params `json:"params"`
 	Extra  []string      `json:"extra,omitempty"`
 }
@@ -117,6 +118,17 @@ func Validate(c *config.Config, r Request) error {
 // Build produces the tela argv for a request, writing side files into dir.
 func Build(c *config.Config, r Request, dir string) ([]string, error) {
 	p := r.Params
+	if r.Type == "pull" {
+		// tela pull takes the recipe as a word, and asks nothing: there is no terminal to answer.
+		argv := []string{"pull", p.Get("recipe"), "--yes", "--gpu=" + cmp.Or(p.Get("gpu"), "auto")}
+		for _, q := range p["quant"] {
+			argv = append(argv, "--quant="+q)
+		}
+		if m := p.Get("models"); m != "" {
+			argv = append(argv, "--models="+m)
+		}
+		return append(argv, r.Extra...), nil
+	}
 	argv := []string{r.Type}
 	argv = append(argv, schema.Args(r.Type, p)...)
 	argv = append(argv, r.Extra...)

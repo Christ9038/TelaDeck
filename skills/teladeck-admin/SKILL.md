@@ -29,6 +29,16 @@ python3 teladeck.py api GET /api/models        # watch state, done and total
 python3 teladeck.py api POST /api/models/download '{"id":"<catalog id>","cancel":true}'
 ```
 
+Recipes (tela 0.5.25 and later): `GET /api/models/recipes` lists the named weight sets `tela pull` fetches and checks itself (today `ref2va`: DiT, text encoder, both VAEs). A download is a job of type `pull`, so it queues behind renders and its progress is the job's terminal log:
+
+```bash
+python3 teladeck.py api GET /api/models/recipes
+python3 teladeck.py job --type pull '{"recipe":["ref2va"],"gpu":["auto"]}'   # gpu auto picks the files that suit this card; off keeps the defaults
+python3 teladeck.py job --type pull '{"recipe":["ref2va"],"quant":["dit=bf16"]}'   # another file for one component
+```
+
+The recipe's license applies to the files; show `license` and `licenseUrl` to the user before downloading.
+
 Background removal is set `matte`: the BiRefNet weights (0.5 GB, both sources) and ONNX Runtime for CUDA 13 (0.25 GB, always from GitHub). The GPU also needs CUDA 13 and cuDNN 9 (CUDA 13 build) installed on the system; TelaDeck does not download those. `TELADECK_ORT` points at another `libonnxruntime.so`.
 
 Downloads are large (10 to 22 GB for checkpoints) and keep the disk and network busy. Ask the user first, name the files and sizes, and check free disk space (`GET /api/system`). `source` is `huggingface` (default) or `modelscope` (usually faster from China, complete for INT8 and Ideogram). Gated models (Ideogram) fail on Hugging Face without an `HF_TOKEN` in the server settings; use `modelscope`. Files are verified against their published sha256. ControlNet, dial and latent-upscaler files are not in the catalog: they have to be copied onto the server by hand.
@@ -66,6 +76,8 @@ python3 teladeck.py api PUT /api/settings '{"env":{"TELA_VRAM_BUDGET":"24gb"},"r
 ```
 
 `PUT /api/settings` replaces the whole object, so read it first and send it back with your change. Only the environment variables in `reference/flags.md` ("Server environment") are accepted (model roots, cache, output dir, VRAM and RAM budgets, `HF_TOKEN`, `HF_ENDPOINT`, `MODELSCOPE_ENDPOINT`, the RIFE and upscaler program paths, and so on). Changing `resident` restarts that process. Server flags such as `--listen`, `--auth`, `--tls-cert` are command line options and cannot be changed through the API; tell the user to restart the server themselves.
+
+`resident.args` are the start arguments of `tela serve`. Two are worth knowing (tela 0.5.26): `--start-free` starts the server without loading weights (the first request loads them, and TelaDeck already counts such a server as ready), and `--idle-unload-seconds=N` frees the GPU after N idle seconds. Both are checkboxes and a number on the Service page; add or remove their lines in `args`, and restart the resident server.
 
 ## Templates (`page:api`)
 

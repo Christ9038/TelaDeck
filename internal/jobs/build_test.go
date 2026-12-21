@@ -54,3 +54,18 @@ func TestSaveRequestGetsAPath(t *testing.T) {
 		t.Errorf("off still saves: %q", off)
 	}
 }
+
+func TestPullBuildsAnUnattendedCommand(t *testing.T) {
+	argv, err := Build(&config.Config{}, Request{Type: "pull", Params: schema.Params{"recipe": {"ref2va"}, "quant": {"dit=bf16", "text=w4a8"}}}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"pull", "ref2va", "--yes", "--gpu=auto", "--quant=dit=bf16", "--quant=text=w4a8"}
+	if !slices.Equal(argv, want) {
+		t.Errorf("argv %q, want %q", argv, want)
+	}
+	argv, _ = Build(&config.Config{}, Request{Type: "pull", Params: schema.Params{"recipe": {"ref2va"}, "gpu": {"off"}}}, t.TempDir())
+	if !slices.Equal(argv, []string{"pull", "ref2va", "--yes", "--gpu=off"}) {
+		t.Errorf("argv %q", argv)
+	}
+}

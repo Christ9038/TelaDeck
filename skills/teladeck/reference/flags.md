@@ -1,6 +1,6 @@
 # Parameter reference
 
-Generated from TelaDeck's schema for tela 0.5.23. Do not edit by hand: run `UPDATE_SKILLS=1 go test ./skills`.
+Generated from TelaDeck's schema for tela 0.5.26. Do not edit by hand: run `UPDATE_SKILLS=1 go test ./skills`.
 
 Every key below is a field of `params` in `POST /api/jobs` with the job `type` of its section. Values are strings (numbers and booleans are accepted and converted); a list field takes a JSON array. `on|off` flags take `"on"` or `"off"`. Unset fields use tela's own default. `file` fields take a path on the server (upload with `POST /api/files` first). Fields marked *advanced* only show up in the Advanced and Expert UI, the API accepts all of them.
 
@@ -277,6 +277,22 @@ Every key below is a field of `params` in `POST /api/jobs` with the job `type` o
 | `crf` | int [0..51], default `16` | Quality (CRF). Lower is better and larger. |
 | `preset` | one of ultrafast \| superfast \| veryfast \| faster \| fast \| medium \| slow \| slower \| veryslow, default `medium` | Encoder speed |
 | `keep-audio` | onoff, default `on` | Keep the original audio |
+
+## Download a recipe (tela pull) (`type: "pull"`)
+
+### Prompt
+
+| key | type | meaning |
+|---|---|---|
+| `recipe` | string | Recipe. A name from tela pull --list, e.g. ref2va. |
+| `gpu` | one of auto \| off, default `auto` | Weights for. auto picks the weight files that suit this GPU; off keeps the recipe's defaults. |
+| `quant` | string (list) | Another weight file. component=format, e.g. dit=bf16. Overrides the choice above for that component. |
+
+### Advanced
+
+| key | type | meaning |
+|---|---|---|
+| `models` | path | Models root |
 
 ## `quant` parts
 

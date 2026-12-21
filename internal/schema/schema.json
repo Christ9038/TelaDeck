@@ -1,5 +1,5 @@
 {
-  "telaVersion": "0.5.23",
+  "telaVersion": "0.5.26",
   "groups": {
     "basic": ["Prompt", "提示词"],
     "model": ["Model & precision", "模型与精度"],
@@ -180,6 +180,12 @@
     {"k":"preset","g":"output","t":"enum","o":["ultrafast","superfast","veryfast","faster","fast","medium","slow","slower","veryslow"],"d":"medium","l":["Encoder speed","编码速度"]},
     {"k":"keep-audio","g":"output","t":"onoff","d":"on","l":["Keep the original audio","保留原音频"]},
     {"k":"gpu","g":"perf","t":"int","min":0,"d":"0","l":["GPU index","GPU 序号"]}
+  ],
+  "pull": [
+    {"k":"recipe","g":"basic","t":"string","l":["Recipe","配方"],"h":["A name from tela pull --list, e.g. ref2va.","tela pull --list 里的名称，如 ref2va。"]},
+    {"k":"gpu","g":"basic","t":"enum","o":["auto","off"],"d":"auto","l":["Weights for","权重按何种显卡选择"],"h":["auto picks the weight files that suit this GPU; off keeps the recipe's defaults.","auto 按本机显卡挑合适的权重文件；off 用配方的默认文件。"]},
+    {"k":"quant","g":"basic","t":"string","repeat":true,"l":["Another weight file","换用其他权重文件"],"h":["component=format, e.g. dit=bf16. Overrides the choice above for that component.","组件=格式，如 dit=bf16。会覆盖上面对该组件的选择。"]},
+    {"k":"models","g":"advanced","t":"path","l":["Models root","模型根目录"]}
   ],
   "env": [
     {"k":"TELA_MODELS","l":["Primary model root","主模型目录"]},

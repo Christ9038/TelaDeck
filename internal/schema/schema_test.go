@@ -266,3 +266,22 @@ func TestStopAndResumeAtAStep(t *testing.T) {
 		t.Error("save-request leaked into the arguments")
 	}
 }
+
+func TestPullRequest(t *testing.T) {
+	if err := Validate("pull", Params{"recipe": {"ref2va"}, "gpu": {"auto"}, "quant": {"dit=w4a8", "text=int8"}}); err != nil {
+		t.Error(err)
+	}
+	for name, p := range map[string]Params{
+		"no recipe":        {},
+		"option as recipe": {"recipe": {"--list"}},
+		"path as recipe":   {"recipe": {"../x"}},
+		"bad quant":        {"recipe": {"ref2va"}, "quant": {"dit"}},
+		"option as quant":  {"recipe": {"ref2va"}, "quant": {"dit=a --models=/"}},
+		"bad gpu":          {"recipe": {"ref2va"}, "gpu": {"sm_89"}},
+		"unknown field":    {"recipe": {"ref2va"}, "yes": {"on"}},
+	} {
+		if Validate("pull", p) == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

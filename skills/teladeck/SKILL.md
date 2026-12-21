@@ -28,7 +28,7 @@ Parameters for every job type are listed in `reference/flags.md` (generated from
 python3 teladeck.py status                       # server, tela version, queue, installed checkpoints
 python3 teladeck.py upload clip.mp4 photo.png    # prints the server path of each
 python3 teladeck.py image "prompt" [--ref a.png]... [--size WxH]    # Ideogram picture, see teladeck-image
-python3 teladeck.py job '<params json>' [--type render|enhance|refmod|quantize] [--out DIR]
+python3 teladeck.py job '<params json>' [--type render|enhance|refmod|quantize|pull] [--out DIR]
 python3 teladeck.py wait JOB_ID [--out DIR]      # wait for a job and download its results
 python3 teladeck.py jobs [--status running|queued|completed|failed|canceled] [--limit N]
 python3 teladeck.py log JOB_ID [--tail N]        # the job's log without colour codes

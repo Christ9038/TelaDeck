@@ -327,8 +327,8 @@ export function JobDetail() {
             {!done && <button onClick={() => api(`/api/jobs/${id}/cancel`, 'POST')}>{t('cancel')}</button>}
             {canContinue && latent && <button className="primary" onClick={resume}>{t('continueFrom').replace('{n}', stopStep!)}</button>}
             {done && job.request.type === 'render' && !job.request.params.guides && <button className={canContinue && latent ? '' : 'primary'} onClick={again}>{t('again')}</button>}
-            {done && job.status === 'completed' && !job.request.params.guides && <button onClick={saveTemplate}>{t('saveTemplate')}</button>}
-            {done && <button onClick={reuse}>{t(level === 'basic' && job.request.type !== 'enhance' ? 'editAdvanced' : 'reuse')}</button>}
+            {done && job.status === 'completed' && !job.request.params.guides && job.request.type !== 'pull' && <button onClick={saveTemplate}>{t('saveTemplate')}</button>}
+            {done && job.request.type !== 'pull' && <button onClick={reuse}>{t(level === 'basic' && job.request.type !== 'enhance' ? 'editAdvanced' : 'reuse')}</button>}
             {job.status !== 'running' && <button onClick={remove}>{t('delete')}</button>}
           </div>
           {canContinue && <p className="muted">{latent ? t('stoppedAt').replace('{n}', stopStep!).replace('{total}', job.request.params.steps?.[0] ?? '?') : t('noLatent')}</p>}
@@ -352,6 +352,57 @@ export function JobDetail() {
 
 type CatalogItem = { id: string; repo: string; file: string; set: string; ms?: string; url?: string; size: number; state: string; done: number; total: number; error?: string }
 
+type RecipeInfo = {
+  name: string; description: string; license?: string; licenseUrl?: string
+  components: { name: string; auto?: Record<string, string>; variants: { format: string; size: string; file: string; default?: boolean }[] }[]
+}
+
+/** The recipes of `tela pull`: a named set of weight files, fetched and checked by tela itself. */
+function Recipes() {
+  const { t, lang } = useApp()
+  const navigate = useNavigate()
+  const { data } = useApi<{ supported: boolean; recipes: RecipeInfo[] }>('/api/models/recipes')
+  const [gpu, setGpu] = useState('auto')
+  if (!data?.supported || !data.recipes.length) return null
+  const pull = async (name: string) => {
+    try {
+      const job = await api<Job>('/api/jobs', 'POST', { type: 'pull', params: { recipe: [name], gpu: [gpu] } })
+      navigate(`/jobs/${job.id}`)
+    } catch (e) {
+      alert(errorText(e, lang))
+    }
+  }
+  return (
+    <div className="card">
+      <strong>{t('pullRecipes')}</strong>
+      <p className="muted">{t('recipesHelp')}</p>
+      <div className="row wrap">
+        <span>{t('recipeGpu')}</span>
+        {[['auto', t('recipeGpuAuto')], ['off', t('recipeGpuOff')]].map(([value, label]) => (
+          <label className="check" key={value}><input type="radio" checked={gpu === value} onChange={() => setGpu(value)} />{label}</label>
+        ))}
+      </div>
+      {data.recipes.map((r) => (
+        <div key={r.name} className="recipe">
+          <div className="row">
+            <strong className="grow">{r.name}</strong>
+            <button className="primary" onClick={() => pull(r.name)}>{t('download')}</button>
+          </div>
+          <p className="muted">{r.description}</p>
+          {r.license && <small>{t('recipeLicense')}: {r.licenseUrl ? <a href={r.licenseUrl} target="_blank" rel="noreferrer">{r.license}</a> : r.license}</small>}
+          <table><tbody>{r.components.map((c) => (
+            <tr key={c.name}>
+              <td className="muted">{c.name}</td>
+              <td>{c.variants.map((v) => `${v.format} ${v.size}${v.default ? ' ★' : ''}`).join(' · ')}
+                {gpu === 'auto' && c.auto && <small className="muted"><br />{t('recipeAuto')}: {Object.entries(c.auto).map(([k, v]) => `${k}=${v}`).join(', ')}</small>}</td>
+            </tr>
+          ))}</tbody></table>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 export function Models() {
   const { t, refreshModels } = useApp()
   const { data, reload } = useApi<{ installed: ModelFile[]; catalog: CatalogItem[]; dir: string }>('/api/models', 2000)
@@ -374,6 +425,7 @@ export function Models() {
         ))}</tbody></table>
         {data && !installed && <p className="muted">{t('empty')}</p>}
       </div>
+      <Recipes />
       <div className="card">
         <strong>{t('catalog')}</strong>
         <div className="row wrap">

@@ -4,7 +4,7 @@
   teladeck.py status
   teladeck.py upload FILE...
   teladeck.py image "prompt" [--ref FILE]... [--size 1024x1024] [--seed N] [--keep-background|--no-keep-background] [--out DIR]
-  teladeck.py job '<json params>' [--type render|enhance] [--out DIR]
+  teladeck.py job '<json params>' [--type render|enhance|pull] [--out DIR]
   teladeck.py wait JOB_ID [--out DIR]
   teladeck.py jobs [--status running|queued|completed|failed|canceled] [--limit N]
   teladeck.py log JOB_ID [--tail N]
