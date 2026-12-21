@@ -136,8 +136,21 @@ func TestValidateNewTelaFlags(t *testing.T) {
 	}
 }
 
+// tela 0.5.26 reads a schedule as on:<schedule>; saved templates and drafts still hold fixed:<schedule>.
+func TestSpectralOldScheduleIsRewritten(t *testing.T) {
+	for in, want := range map[string]string{
+		"fixed:0.65@0,1.0@2": "--spectral=on:0.65@0,1.0@2", "fixed:30x52@0,46x80@2": "--spectral=on:30x52@0,46x80@2",
+		"on": "--spectral=on", "speed:0.02": "--spectral=speed:0.02", "off": "--spectral=off",
+	} {
+		got := Args("render", Params{"prompt": {"x"}, "spectral": {in}})
+		if !slices.Contains(got, want) {
+			t.Errorf("%s: args %q lack %q", in, got, want)
+		}
+	}
+}
+
 func TestSpectralAndQuantizeOptions(t *testing.T) {
-	for _, v := range []string{"on", "on:0.01", "on:0.02:0.5", "fixed:30x52@0,46x80@2", "fixed:0.65@0,1.0@2"} {
+	for _, v := range []string{"on", "speed", "on:0.01", "on:0.02:0.5", "speed:0.02", "on:30x52@0,46x80@2", "speed:0.65@0,1.0@2", "fixed:30x52@0,46x80@2", "fixed:0.65@0,1.0@2"} {
 		if err := Validate("render", Params{"prompt": {"x"}, "spectral": {v}, "sampler": {"euler"}}); err != nil {
 			t.Errorf("spectral %s: %v", v, err)
 		}
@@ -148,6 +161,10 @@ func TestSpectralAndQuantizeOptions(t *testing.T) {
 	bad := map[string]Params{
 		"unknown form":       {"prompt": {"x"}, "spectral": {"maybe"}},
 		"bad schedule":       {"prompt": {"x"}, "spectral": {"fixed:abc"}},
+		"delta too large":    {"prompt": {"x"}, "spectral": {"on:0.5"}},
+		"zero delta":         {"prompt": {"x"}, "spectral": {"speed:0"}},
+		"with stop":          {"prompt": {"x"}, "spectral": {"on"}, "stop-after-step": {"4"}},
+		"with resume":        {"prompt": {"x"}, "spectral": {"on"}, "resume-step": {"4"}},
 		"other sampler":      {"prompt": {"x"}, "spectral": {"on"}, "sampler": {"er_sde"}},
 		"with windows":       {"prompt": {"x"}, "spectral": {"on"}, "window-frames": {"90"}},
 		"with extend":        {"prompt": {"x"}, "spectral": {"on"}, "extend": {"/a.mp4"}},

@@ -319,25 +319,41 @@ var (
 )
 
 var (
-	intRanges    = regexp.MustCompile(`^\d+(-\d+)?(,\d+(-\d+)?)*$`)
-	spectralOn   = regexp.MustCompile(`^(on|1)(:\d*\.?\d+(:\d*\.?\d+)?)?$`)
-	spectralFix  = regexp.MustCompile(`^fixed:(\d+x\d+|\d*\.?\d+)@\d+(,(\d+x\d+|\d*\.?\d+)@\d+)*$`)
-	spectralWith = map[string]bool{"lcm": true, "euler": true, "piflow": true, "res_multistep": true, "dpmpp_2m": true}
+	intRanges = regexp.MustCompile(`^\d+(-\d+)?(,\d+(-\d+)?)*$`)
+	// spectral is off, on or speed, with either "<delta>[:<min_scale>]" or a schedule such as
+	// 30x52@0,46x80@2 / 0.65@0,1.0@2. tela before 0.5.26 wrote the schedule as fixed:<schedule>.
+	spectralMode  = regexp.MustCompile(`^(on|1|speed)(:(\d*\.?\d+(:\d*\.?\d+)?|(\d+x\d+|\d*\.?\d+)@\d+(,(\d+x\d+|\d*\.?\d+)@\d+)*))?$`)
+	spectralOld   = regexp.MustCompile(`^fixed:((\d+x\d+|\d*\.?\d+)@\d+(,(\d+x\d+|\d*\.?\d+)@\d+)*)$`)
+	spectralDelta = regexp.MustCompile(`^(on|1|speed):(\d*\.?\d+)(:|$)`)
+	spectralWith  = map[string]bool{"lcm": true, "euler": true, "piflow": true, "res_multistep": true, "dpmpp_2m": true}
 )
+
+// spectralArg turns the older fixed:<schedule> into the form tela 0.5.26 reads.
+func spectralArg(v string) string {
+	if m := spectralOld.FindStringSubmatch(v); m != nil {
+		return "on:" + m[1]
+	}
+	return v
+}
 
 // checkSpectral validates --spectral and the combinations tela rejects with it.
 func checkSpectral(p Params) error {
-	v := p.Get("spectral")
-	if !spectralOn.MatchString(v) && !spectralFix.MatchString(v) {
-		return Errf("spectral looks like on, on:0.01:0.5 or fixed:0.65@0,1.0@2", "频谱追踪的格式如 on、on:0.01:0.5 或 fixed:0.65@0,1.0@2")
+	v := spectralArg(p.Get("spectral"))
+	if !spectralMode.MatchString(v) {
+		return Errf("spectral looks like on, speed, on:0.01:0.5 or on:0.65@0,1.0@2", "频谱追踪的格式如 on、speed、on:0.01:0.5 或 on:0.65@0,1.0@2")
+	}
+	if m := spectralDelta.FindStringSubmatch(v); m != nil {
+		if d, _ := strconv.ParseFloat(m[2], 64); d <= 0 || d > 0.25 {
+			return Errf("the spectral delta must be above 0 and at most 0.25", "频谱追踪的 delta 必须大于 0 且不超过 0.25")
+		}
 	}
 	if s := p.Get("sampler"); s != "" && !spectralWith[s] {
 		return Errf("spectral works with lcm, euler, piflow, res_multistep and dpmpp_2m", "频谱追踪支持 lcm、euler、piflow、res_multistep 和 dpmpp_2m 采样器")
 	}
 	on := func(k string) bool { x := p.Get(k); return x != "" && x != "off" && x != "none" }
 	num := func(k string) float64 { n, _ := strconv.ParseFloat(p.Get(k), 64); return n }
-	for _, k := range []string{"window-frames", "remake", "dub", "extend", "slg", "canvas", "mask", "facefix", "controlnet", "latent-upscaler"} {
-		if (k == "window-frames" && num(k) > 0) || (k != "window-frames" && on(k)) {
+	for _, k := range []string{"window-frames", "remake", "dub", "extend", "slg", "canvas", "mask", "facefix", "controlnet", "latent-upscaler", "stop-after-step", "resume-step"} {
+		if (k == "window-frames" && num(k) > 0) || (k == "resume-step" && num(k) > 0) || (k != "window-frames" && k != "resume-step" && on(k)) {
 			return Errf("spectral cannot be combined with %s", "频谱追踪不能与 %s 同用", k)
 		}
 	}
@@ -437,6 +453,9 @@ func Args(cmd string, p Params) []string {
 			continue
 		}
 		for _, v := range p[f.K] {
+			if f.K == "spectral" {
+				v = spectralArg(v)
+			}
 			out = append(out, "--"+f.K+"="+v)
 		}
 	}

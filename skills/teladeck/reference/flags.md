@@ -74,7 +74,7 @@ Every key below is a field of `params` in `POST /api/jobs` with the job `type` o
 | `slg` | string | Skip-layer guidance. DiT blocks 0..49, e.g. 7,8,9 or 7..9, then :scale=3.0 :range=0.01..0.15 :rescale=0. off disables. |
 | `shift` | string, default `12/3` | Shift (video/audio) |
 | `knots` | string | Sigma knots. Comma-separated ladder ending in 0.0. |
-| `spectral` | string | Spectral Tracing. Coarse-to-fine latent sizes for latent sides up to 512: on, on:<delta>:<min_scale>, or fixed:30x52@0,46x80@2 / fixed:0.65@0,1.0@2. Works with lcm, euler, piflow, res_multistep and dpmpp_2m. off disables. |
+| `spectral` | string | Spectral Tracing. Coarse-to-fine latent sizes for latent sides up to 512: on, on:<delta>:<min_scale> (delta above 0, at most 0.25), or on:30x52@0,46x80@2 / on:0.65@0,1.0@2. speed does the same and also shrinks dense references on the coarse steps. Works with lcm, euler, piflow, res_multistep and dpmpp_2m. off disables. The older fixed:<schedule> is still read. |
 
 ### Audio
 
