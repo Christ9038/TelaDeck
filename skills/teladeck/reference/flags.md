@@ -59,7 +59,7 @@ Every key below is a field of `params` in `POST /api/jobs` with the job `type` o
 | `size` | one of 1344x768 \| 768x1344 \| 1920x1088 \| 1088x1920 \| 2560x1440 \| 3840x2176 \| 3552x4736 \| 0.38mp \| 0.57mp \| 0.92mp \| 736x1312 \| 1312x736 \| 1280x704 \| 16mp, default `0.92mp` | Size. WxH or megapixels such as 0.92mp. *(advanced)* |
 | `width` | int [32..] | Width. Set both width and height; multiples of 32. *(advanced)* |
 | `height` | int [32..] | Height *(advanced)* |
-| `latent-upscaler` | model in `latent_upscale_models/` | Latent upscaler. name\|file[:S1+S2][:size=WxH][:x<scale>][:split=<sigma>][:denoise=<d>]. Two-stage generation: S1 steps at the render size, then a latent lift, then S2 steps at the larger size. S1+S2 must equal the steps. |
+| `latent-upscaler` | model in `latent_upscale_models/` | Latent upscaler. name\|file[:S1+S2][:size=WxH][:x<scale>][:split=<sigma>][:denoise=<d>][:steps=<n>]. Two-stage generation: S1 steps at the render size, then a latent lift, then S2 steps at the larger size. S1+S2 must equal the steps. A TaoMate-RefVSR upsampler (e.g. upsampler.safetensors:x2, :steps=1 or 2) is detected by itself; add a canvas video to upscale an existing clip to 2K. |
 | `frames` | int [0..] | Frames. 1 for stills; video uses 17k+5 at 24 fps: 124 = 5 s, 362 = 15 s, 1450 = 60 s. No fixed maximum. Empty = auto. *(advanced)* |
 | `seed` | int [-1..], default `0` | Seed. -1 picks a random seed. *(advanced)* |
 
@@ -117,8 +117,9 @@ Every key below is a field of `params` in `POST /api/jobs` with the job `type` o
 | `spark-tau` | float | Spark tau |
 | `spark-reblock-reuse` | onoff | Reuse Spark block order. Default on. Turn it off for few-step distilled runs, and with windows on a 4-step schedule. |
 | `swiglu-quant` | onoff | Fused SwiGLU quantization. Default on. Off keeps the SwiGLU activation in BF16 for finer skin and grain, at some cost in speed. |
-| `step-cache` | one of off \| reuse \| tea \| taylor, default `off` | Step cache |
+| `step-cache` | one of off \| reuse \| tea \| taylor \| reuse+tea \| reuse+taylor \| liteca, default `off` | Step cache. liteca speeds up deterministic ODE samplers (euler, res_multistep, dpmpp_2m, piflow) with 10 or more steps and needs no other setting. tela turns it off silently for fewer steps or a random sampler. |
 | `step-cache-thresh` | float | Step cache threshold |
+| `strict-fastpath` | onoff | Strict fast path. Fail instead of quietly falling back when a fast kernel or CUDA graph cannot start. |
 | `cuda-graph` | one of off \| on \| auto, default `off` | CUDA graph |
 | `qkv-chunk` | string, default `auto` | QKV chunk. auto, off or a multiple of 64. |
 | `preload-codecs` | onoff | Preload codecs |
@@ -137,6 +138,8 @@ Every key below is a field of `params` in `POST /api/jobs` with the job `type` o
 | `preview-scale` | float [0.5..4], default `1` | Live preview scale |
 | `crf` | int [0..51], default `16` | CRF quality. 0 is lossless. |
 | `pix-fmt` | one of yuv420p \| yuv444p, default `yuv420p` | Pixel format |
+| `video-codec` | one of libx264 \| h264_nvenc \| auto, default `libx264` | Video encoder. h264_nvenc encodes on the GPU and is much faster; auto picks it when available. |
+| `video-preset` | string | Encoder preset. libx264: ultrafast to placebo. h264_nvenc: p1 (fastest) to p7. Empty keeps tela's default. |
 
 ### Advanced
 
@@ -292,6 +295,10 @@ Every key below is a field of `params` in `POST /api/jobs` with the job `type` o
 |---|---|
 | `TELA_MODELS` | Primary model root |
 | `COMFYUI_MODELS` | ComfyUI fallback root (off to disable) |
+| `HF_HUB_CACHE` | Hugging Face cache (read-only fallback, off to disable) |
+| `HF_HOME` | Hugging Face home (hub/ is a read-only fallback, off to disable) |
+| `TELA_VIDEO_CODEC` | Default video encoder |
+| `TELA_VIDEO_PRESET` | Default encoder preset |
 | `TELA_CACHE` | Calibration cache |
 | `TELA_OUTPUT_DIR` | CLI output folder |
 | `TELA_OUTPUT_NAME` | Default filename template |

@@ -294,7 +294,7 @@ var direct = map[string]string{
 	"audio": "audio", "dwd-adapter": "dwd_adapter", "image-vae": "image_vae", "ref-mask": "ref_mask",
 	"ref-cache": "ref_cache", "first-frame": "first_frame", "last-frame": "last_frame", "remake": "remake",
 	"pins": "pins", "vram-budget": "vram_budget", "gpu-limit": "gpu_limit", "window-rope": "window_rope",
-	"window-blend": "window_blend", "pix-fmt": "pix_fmt",
+	"window-blend": "window_blend", "pix-fmt": "pix_fmt", "video-codec": "video_codec", "video-preset": "video_preset",
 }
 
 var numeric = map[string]string{

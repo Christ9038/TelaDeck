@@ -27,9 +27,18 @@ func TestTranslateStrict(t *testing.T) {
 
 // serve's JSON has no field for these flags, so they must run through the CLI
 // instead of being dropped silently.
+// serve reads the encoder per request, so these two stay on the warm server.
+func TestEncoderFlagsReachServe(t *testing.T) {
+	req := jobs.Request{Type: "render", Params: schema.Params{"prompt": {"x"}, "video-codec": {"h264_nvenc"}, "video-preset": {"p4"}}}
+	body, ok := translate(req, false, nil)
+	if !ok || body["video_codec"] != "h264_nvenc" || body["video_preset"] != "p4" {
+		t.Errorf("body %v %v", body, ok)
+	}
+}
+
 func TestNewFlagsFallBackToTheCLI(t *testing.T) {
 	for _, k := range []string{"extend", "dub", "guidance", "slg", "dial", "controlnet", "control", "metadata", "from",
-		"offline", "spectral", "refiner-residency", "spark-reblock-reuse", "swiglu-quant", "latent-upscaler"} {
+		"offline", "spectral", "refiner-residency", "spark-reblock-reuse", "swiglu-quant", "latent-upscaler", "strict-fastpath"} {
 		req := jobs.Request{Type: "render", Params: schema.Params{"prompt": {"x"}, k: {"v"}}}
 		if _, ok := translate(req, false, nil); ok {
 			t.Errorf("--%s was accepted by the resident server", k)

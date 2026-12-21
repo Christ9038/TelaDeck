@@ -213,6 +213,23 @@ func TestUpscalerWeightsAreInTheCatalog(t *testing.T) {
 	}
 }
 
+// TaoMate-RefVSR: the upsampler goes where --latent-upscaler looks, the adapter beside the LoRAs.
+func TestTaoMateRefVSRIsInTheCatalog(t *testing.T) {
+	want := map[string]string{"upsampler.safetensors": "latent_upscale_models", "adapter.safetensors": "loras"}
+	for _, it := range catalog() {
+		if it.Set != "refvsr" {
+			continue
+		}
+		if it.Repo != "TaoLiveAIGC/TaoMate-RefVSR" || want[it.File] != it.Dest || len(it.SHA) != 64 || it.Size < 1<<30 {
+			t.Errorf("unexpected item %+v", it)
+		}
+		delete(want, it.File)
+	}
+	if len(want) != 0 {
+		t.Errorf("missing from the catalog: %v", want)
+	}
+}
+
 func TestIdeogramStackIsInTheCatalog(t *testing.T) {
 	want := map[string]string{
 		"ideogram_4.6_int8_convrot.safetensors": "diffusion_models", "qwen3vl_8b_int8_convrot.safetensors": "text_encoders",

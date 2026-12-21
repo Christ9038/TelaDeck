@@ -76,8 +76,11 @@ spectral
 spill-dir
 step-cache
 steps
+strict-fastpath
 swiglu-quant
 text-encoder
+video-codec
+video-preset
 video-vae
 video-vae-decode
 vram-budget

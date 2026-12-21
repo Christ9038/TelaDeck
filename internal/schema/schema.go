@@ -261,6 +261,17 @@ func validateRender(p Params) error {
 			return err
 		}
 	}
+	if err := checkEncoder(p); err != nil {
+		return err
+	}
+	if p.Get("step-cache") == "liteca" {
+		if p.Get("steps") != "" && num("steps") < 10 {
+			return Errf("liteca needs 10 or more steps", "liteca 需要 10 步以上")
+		}
+		if liteStochastic[p.Get("sampler")] {
+			return Errf("liteca needs a deterministic sampler such as euler, res_multistep, dpmpp_2m or piflow", "liteca 需要确定性采样器，如 euler、res_multistep、dpmpp_2m 或 piflow")
+		}
+	}
 	if has("controlnet") && !has("control") {
 		return Errf("ControlNet needs a control image or video", "ControlNet 需要同时指定控制图或视频")
 	}
@@ -362,6 +373,36 @@ func checkSpectral(p Params) error {
 	}
 	if p.Get("diff-diffusion") == "on" || num("keyframe-until") > 0 || (p.Get("denoise") != "" && num("denoise") < 1) {
 		return Errf("spectral cannot be combined with diff-diffusion, keyframe-until or denoise < 1", "频谱追踪不能与 diff-diffusion、keyframe-until 或 denoise < 1 同用")
+	}
+	return nil
+}
+
+var (
+	x264Preset  = regexp.MustCompile(`^(ultrafast|superfast|veryfast|faster|fast|medium|slow|slower|veryslow|placebo)$`)
+	nvencPreset = regexp.MustCompile(`^p[1-7]$`)
+	// Samplers that add noise on the way: tela turns liteca off for them.
+	liteStochastic = map[string]bool{"lcm": true, "euler_ancestral": true, "er_sde": true, "dpmpp_2m_sde": true, "dpmpp_3m_sde": true}
+)
+
+// checkEncoder validates the mp4 encoder preset against the encoder it is for.
+func checkEncoder(p Params) error {
+	v := p.Get("video-preset")
+	if v == "" {
+		return nil
+	}
+	switch p.Get("video-codec") {
+	case "h264_nvenc":
+		if !nvencPreset.MatchString(v) {
+			return Errf("h264_nvenc presets are p1 (fastest) to p7", "h264_nvenc 的预设是 p1（最快）到 p7")
+		}
+	case "auto":
+		if !x264Preset.MatchString(v) && !nvencPreset.MatchString(v) {
+			return Errf("the preset is ultrafast to placebo, or p1 to p7 for NVENC", "预设为 ultrafast 到 placebo，或 NVENC 的 p1 到 p7")
+		}
+	default:
+		if !x264Preset.MatchString(v) {
+			return Errf("libx264 presets are ultrafast to placebo", "libx264 的预设是 ultrafast 到 placebo")
+		}
 	}
 	return nil
 }

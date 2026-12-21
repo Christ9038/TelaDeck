@@ -202,3 +202,32 @@ func TestSpectralAndQuantizeOptions(t *testing.T) {
 		}
 	}
 }
+
+func TestEncoderAndLiteca(t *testing.T) {
+	ok := []Params{
+		{"prompt": {"x"}, "video-codec": {"h264_nvenc"}, "video-preset": {"p4"}},
+		{"prompt": {"x"}, "video-preset": {"slow"}},
+		{"prompt": {"x"}, "video-codec": {"auto"}, "video-preset": {"p7"}},
+		{"prompt": {"x"}, "step-cache": {"liteca"}, "sampler": {"euler"}, "steps": {"20"}},
+		{"prompt": {"x"}, "step-cache": {"liteca"}},
+		{"prompt": {"x"}, "step-cache": {"reuse+tea"}, "strict-fastpath": {"on"}},
+	}
+	for _, p := range ok {
+		if err := Validate("render", p); err != nil {
+			t.Errorf("%v: %v", p, err)
+		}
+	}
+	bad := map[string]Params{
+		"nvenc with a x264 preset": {"prompt": {"x"}, "video-codec": {"h264_nvenc"}, "video-preset": {"slow"}},
+		"x264 with a p preset":     {"prompt": {"x"}, "video-preset": {"p4"}},
+		"unknown codec":            {"prompt": {"x"}, "video-codec": {"av1"}},
+		"liteca with few steps":    {"prompt": {"x"}, "step-cache": {"liteca"}, "steps": {"8"}},
+		"liteca with lcm":          {"prompt": {"x"}, "step-cache": {"liteca"}, "sampler": {"lcm"}, "steps": {"12"}},
+		"liteca with ancestral":    {"prompt": {"x"}, "step-cache": {"liteca"}, "sampler": {"euler_ancestral"}},
+	}
+	for name, p := range bad {
+		if Validate("render", p) == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
