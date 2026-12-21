@@ -1,4 +1,4 @@
-VERSION ?= 0.1.0
+VERSION ?= 0.5.26
 GOFLAGS := -trimpath -ldflags "-s -w -X main.version=$(VERSION)"
 
 .PHONY: all web build linux test clean

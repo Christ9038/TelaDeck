@@ -25,7 +25,7 @@ import (
 	"teladeck/web"
 )
 
-var version = "0.1.0"
+var version = "0.5.26"
 
 type list []string
 
