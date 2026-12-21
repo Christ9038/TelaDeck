@@ -27,16 +27,17 @@ A bilingual (English / Chinese) web UI and API server for [sfumato-ai/tela](http
 - **Inpaint** with an in-browser mask painter and FaceFix; **storyboard** (`--shots`); **RefMod** building; checkpoint **quantization**.
 - **Ideogram 4.6** pictures with text, single-picture edits that keep the background, and multi-picture fusion (non-commercial license).
 - **Video tools**: continue a clip (`--extend`), dub a video losslessly (`--dub`), ControlNet, composable guidance and skip-layer guidance, dials, and replaying a result with `--from`.
+- **Stop and continue**: stop a render after step k (`--stop-after-step`), watch a preview of that step, then continue from it with one button; or keep the encoded request (`--save-request`) to replay it. A continued run follows the stopped one closely but is not identical to an uninterrupted run, because tela saves the step's predicted clean latent and adds the noise back.
 - **Upscale and interpolate** finished videos (tela's native RelayVSR and SeedVR2, and RIFE), with a before/after view.
 - **Remove the background** (BiRefNet): a green-screen MP4, a transparent WebM or ProRes 4444.
 - **Jobs**: single-GPU queue, queue position and time estimates from your own history, live terminal preview, cancel, gallery with search, filters, stars and bulk delete, completion alerts. Every result records the full parameters (prompt, seed, LoRAs) in the job and inside the file, so any result can be reproduced.
-- **Models**: installed weights, resumable downloads from Hugging Face or ModelScope (checked by SHA-256).
+- **Models**: installed weights, resumable downloads from Hugging Face or ModelScope (checked by SHA-256). Recipes of `tela pull` (a ready-made set of weights, picked for your GPU) download from the same page.
 - **System**: `tela doctor`, tela environment variables.
 - **Three levels** (Basic, Advanced, Expert) so newcomers see a few choices and experts see everything.
 
 ## Quick start
 
-TelaDeck needs [tela](https://github.com/sfumato-ai/tela) on the GPU machine, with the NVIDIA driver, `ffmpeg` and `ffprobe`. Tested with tela 0.5.23.
+TelaDeck needs [tela](https://github.com/sfumato-ai/tela) on the GPU machine, with the NVIDIA driver, `ffmpeg` and `ffprobe`. Tested with tela 0.5.26.
 
 Build on a development machine (Go as required by `go.mod`, Node 20+):
 
@@ -147,6 +148,7 @@ The Models page lists what is installed and what can be downloaded, from Hugging
 
 - With neither model nor preset set, tela uses its default preset, whose Singularity checkpoint is not in the official download list. Use a quick-start recipe or pick a checkpoint.
 - Each job starts tela afresh. Resident mode reuses loaded models for plain renders, without step preview; cancelling restarts the resident server. Resident mode takes preset, quantization, VRAM/GPU limits, image VAE and DWD adapter only from its start arguments; jobs asking for other values run through the CLI.
+- `--spectral` schedules are written `on:<schedule>` since tela 0.5.26 (older `fixed:<schedule>` in saved templates is rewritten). `--step-cache liteca` needs 10 or more steps and a deterministic sampler, or tela switches it off quietly; TelaDeck refuses those combinations. The resident server can start without weights (`--start-free`) and unload after idle seconds, both on the Service page.
 - Not included: the ComfyUI nodes, tela's developer scripts, Windows support.
 - Notifications on job completion need HTTPS to show desktop alerts; over plain HTTP only the tab title changes.
 

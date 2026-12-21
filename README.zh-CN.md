@@ -27,16 +27,17 @@
 - **局部重绘**（浏览器里涂遮罩，支持 FaceFix）、**分镜**（`--shots`）、**RefMod** 制作、模型**量化**。
 - **Ideogram 4.6**：带文字的图片、保留背景的局部改图、多图融合（仅限非商业用途）。
 - **视频工具**：续写视频（`--extend`）、无损视频配音（`--dub`）、ControlNet、组合引导与跳层引导、引导向量（dial），以及用 `--from` 按成片重放。
+- **中途停止并继续**：渲染到第 k 步先停（`--stop-after-step`），看这一步的预览，满意再一键从该步继续；也可以保存编码后的请求（`--save-request`）以便重放。继续生成的结果与一次跑完的非常接近但不完全相同：tela 保存的是该步预测出的干净潜变量，继续时要重新加噪。
 - **超分辨率与补帧**：放大、补帧已生成的视频（tela 原生的 RelayVSR、SeedVR2，以及 RIFE），并可前后对比。
 - **抠像**（BiRefNet）：输出绿幕 MP4、透明 WebM 或 ProRes 4444。
 - **任务**：单 GPU 队列；显示队列位置，并按你自己的历史估算耗时；终端实时预览、取消；作品库支持搜索、筛选、收藏和批量删除；完成提醒。每个结果都会把完整参数（提示词、种子、LoRA）记录在任务里和文件内，随时可以复刻。
-- **模型**：已安装权重列表，Hugging Face 或魔搭断点续传下载，SHA-256 校验。
+- **模型**：已安装权重列表，Hugging Face 或魔搭断点续传下载，SHA-256 校验。 同一页面还能下载 `tela pull` 的配方（一组现成的权重，按你的显卡挑选）。
 - **系统**：`tela doctor`、tela 环境变量。
 - **三个层级**（入门、进阶、专家）：新手只看到少量选项，专家可见全部。
 
 ## 快速开始
 
-GPU 机器上需要先装好 [tela](https://github.com/sfumato-ai/tela)，以及 NVIDIA 驱动、`ffmpeg` 和 `ffprobe`。已在 tela 0.5.23 上验证。
+GPU 机器上需要先装好 [tela](https://github.com/sfumato-ai/tela)，以及 NVIDIA 驱动、`ffmpeg` 和 `ffprobe`。已在 tela 0.5.26 上验证。
 
 在开发机上构建（Go 版本见 `go.mod`，Node 20+）：
 
@@ -147,6 +148,7 @@ make linux        # 生成 dist/teladeck-linux-amd64
 
 - 不指定模型也不指定预设时，tela 使用默认预设，其 Singularity 检查点不在官方下载列表里。请使用快速开始配方或自行选择检查点。
 - 每个任务默认重新启动 tela。常驻模式对普通渲染复用已加载的模型，但没有步骤预览；取消会重启常驻服务。常驻模式的预设、量化、显存/GPU 限制、图像 VAE 和 DWD 适配器只取自它的启动参数，请求其他取值的任务会改走命令行。
+- 自 tela 0.5.26 起，`--spectral` 的分辨率表写成 `on:<schedule>`（模板里旧的 `fixed:<schedule>` 会自动改写）。`--step-cache liteca` 需要 10 步以上和确定性采样器，否则 tela 会悄悄关掉它，TelaDeck 会直接拒绝这类组合。常驻服务可以不加载权重就启动（`--start-free`），也可以空闲若干秒后卸载，都在 API 服务页设置。
 - 不包含：ComfyUI 节点、tela 的开发者脚本、Windows 支持。
 - 任务完成的桌面通知需要 HTTPS；用普通 HTTP 访问时只能改标签页标题。
 
